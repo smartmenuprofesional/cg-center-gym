@@ -1,0 +1,1990 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=5.0"
+    />
+    <meta name="theme-color" content="#070b12" id="metaThemeColor" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="CG Center Gym" />
+    <title>CG Center Gym · Horarios, Turnos y Gestión | SmartMenu</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f1f5f9;
+        --bg-mesh:
+          radial-gradient(
+            circle at 12% 10%,
+            rgba(16, 185, 129, 0.14),
+            transparent 36%
+          ),
+          radial-gradient(
+            circle at 88% 14%,
+            rgba(6, 182, 212, 0.15),
+            transparent 38%
+          ),
+          radial-gradient(
+            circle at 50% 90%,
+            rgba(59, 130, 246, 0.08),
+            transparent 42%
+          );
+        --glass: rgba(255, 255, 255, 0.72);
+        --glass-strong: rgba(255, 255, 255, 0.88);
+        --glass-subtle: rgba(248, 250, 252, 0.65);
+        --border: rgba(148, 163, 184, 0.32);
+        --border-strong: rgba(16, 185, 129, 0.42);
+        --ink: #0f172a;
+        --muted: #475569;
+        --accent: #059669;
+        --accent-2: #0891b2;
+        --accent-soft: rgba(5, 150, 105, 0.11);
+        --cyan-soft: rgba(8, 145, 178, 0.11);
+        --amber-soft: rgba(217, 119, 6, 0.12);
+        --amber: #b45309;
+        --danger: #dc2626;
+        --danger-soft: rgba(220, 38, 38, 0.1);
+        --shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.1);
+        --blur: blur(18px);
+      }
+
+      [data-theme="dark"] {
+        --bg: #070b12;
+        --bg-mesh:
+          radial-gradient(
+            circle at 12% 10%,
+            rgba(16, 185, 129, 0.16),
+            transparent 38%
+          ),
+          radial-gradient(
+            circle at 88% 14%,
+            rgba(6, 182, 212, 0.16),
+            transparent 40%
+          ),
+          radial-gradient(
+            circle at 50% 92%,
+            rgba(59, 130, 246, 0.1),
+            transparent 45%
+          );
+        --glass: rgba(15, 23, 42, 0.68);
+        --glass-strong: rgba(15, 23, 42, 0.86);
+        --glass-subtle: rgba(30, 41, 59, 0.55);
+        --border: rgba(148, 163, 184, 0.18);
+        --border-strong: rgba(52, 211, 153, 0.42);
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #34d399;
+        --accent-2: #22d3ee;
+        --accent-soft: rgba(52, 211, 153, 0.14);
+        --cyan-soft: rgba(34, 211, 238, 0.14);
+        --amber-soft: rgba(251, 191, 36, 0.14);
+        --amber: #fbbf24;
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.14);
+        --shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.55);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family:
+          "Outfit",
+          -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
+        background-color: var(--bg);
+        background-image: var(--bg-mesh);
+        background-attachment: fixed;
+        color: var(--ink);
+        line-height: 1.5;
+        min-height: 100vh;
+        overflow-x: hidden;
+      }
+
+      h1,
+      h2,
+      h3,
+      .font-tech {
+        font-family: "Space Grotesk", sans-serif;
+        letter-spacing: -0.02em;
+      }
+
+      /* GLASS CARD BASE */
+      .glass-panel {
+        background: var(--glass);
+        backdrop-filter: var(--blur);
+        -webkit-backdrop-filter: var(--blur);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow);
+      }
+
+      /* NAVBAR FUTURISTA VIDRIADA */
+      .navbar {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: var(--glass-strong);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav-inner {
+        max-width: 1260px;
+        margin: 0 auto;
+        padding: 12px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        cursor: pointer;
+        text-decoration: none;
+        color: inherit;
+      }
+
+      .brand-mark {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Space Grotesk", sans-serif;
+        font-weight: 700;
+        font-size: 18px;
+        letter-spacing: -0.04em;
+        box-shadow: 0 8px 20px -6px rgba(5, 150, 105, 0.45);
+        flex-shrink: 0;
+      }
+
+      .brand-info strong {
+        display: block;
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.05;
+      }
+
+      .brand-info span {
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--accent);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-top: 2px;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--glass-subtle);
+        padding: 5px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+      }
+
+      .nav-btn {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        padding: 8px 15px;
+        border-radius: 10px;
+        cursor: pointer;
+        transition:
+          background-color 0.18s ease,
+          color 0.18s ease;
+        white-space: nowrap;
+      }
+
+      .nav-btn:hover {
+        color: var(--ink);
+      }
+
+      .nav-btn.active {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #ffffff;
+      }
+
+      .nav-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .icon-pill-btn {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 8px 12px;
+        border-radius: 11px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: border-color 0.18s ease;
+      }
+
+      .icon-pill-btn:hover {
+        border-color: var(--accent);
+      }
+
+      .app-install-btn {
+        background: var(--accent-soft);
+        border-color: var(--border-strong);
+        color: var(--accent);
+      }
+
+      /* CONTENEDORES DE VISTA */
+      .container {
+        max-width: 1260px;
+        margin: 0 auto;
+        padding: 24px 18px 64px;
+      }
+
+      .view-panel {
+        display: none;
+      }
+
+      .view-panel.active {
+        display: block;
+      }
+
+      /* HERO VIDRIADO */
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 20px;
+        margin-bottom: 24px;
+        align-items: stretch;
+      }
+
+      .hero-main {
+        border-radius: 24px;
+        padding: 36px 34px;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 22px;
+      }
+
+      .hero-main::before {
+        content: "";
+        position: absolute;
+        top: -60px;
+        right: -60px;
+        width: 240px;
+        height: 240px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(16, 185, 129, 0.22),
+          transparent 70%
+        );
+        pointer-events: none;
+      }
+
+      .status-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: fit-content;
+        padding: 6px 13px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        border: 1px solid var(--border-strong);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .pulse-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .hero-main h1 {
+        font-size: clamp(2.1rem, 4.2vw, 3.3rem);
+        font-weight: 700;
+        line-height: 1.06;
+      }
+
+      .hero-main h1 span {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .hero-desc {
+        color: var(--muted);
+        font-size: 15.5px;
+        max-width: 560px;
+      }
+
+      .hero-cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .btn-solid {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #ffffff;
+        border: none;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        padding: 12px 20px;
+        border-radius: 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
+      }
+
+      .btn-glass {
+        background: var(--glass-subtle);
+        color: var(--ink);
+        border: 1px solid var(--border);
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 12px 18px;
+        border-radius: 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
+      }
+
+      .btn-glass:hover {
+        border-color: var(--accent);
+      }
+
+      /* BLOQUE SEPARADO: MUSCULACIÓN Y HORARIOS GENERALES DEL GIMNASIO */
+      .musculacion-card {
+        border-radius: 24px;
+        padding: 28px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 18px;
+        border: 1px solid var(--border-strong);
+      }
+
+      .card-kicker {
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .musculacion-card h2 {
+        font-size: 24px;
+        margin-top: 4px;
+      }
+
+      .schedule-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .schedule-item {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .schedule-item span {
+        font-size: 13.5px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .schedule-item strong {
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 15px;
+        color: var(--ink);
+      }
+
+      .gym-perks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      .perk-tag {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      /* CALENDARIO SEMANAL DE CLASES Y HORARIOS (ESTILO SMARTMENU) */
+      .calendar-wrapper {
+        border-radius: 24px;
+        padding: 28px;
+        margin-top: 8px;
+      }
+
+      .calendar-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+
+      .calendar-header h2 {
+        font-size: 26px;
+      }
+
+      .calendar-header p {
+        color: var(--muted);
+        font-size: 14px;
+        margin-top: 2px;
+      }
+
+      .legend-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .legend-pill {
+        font-size: 12px;
+        font-weight: 700;
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+      }
+
+      .pill-funcional {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-color: var(--border-strong);
+      }
+
+      .pill-kick {
+        background: var(--cyan-soft);
+        color: var(--accent-2);
+        border-color: rgba(8, 145, 178, 0.35);
+      }
+
+      .pill-boxeo {
+        background: var(--amber-soft);
+        color: var(--amber);
+        border-color: rgba(217, 119, 6, 0.35);
+      }
+
+      .table-scroll {
+        width: 100%;
+        overflow-x: auto;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+      }
+
+      .timetable {
+        width: 100%;
+        min-width: 780px;
+        border-collapse: collapse;
+        background: var(--glass-subtle);
+      }
+
+      .timetable th {
+        background: var(--glass-strong);
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 13px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        padding: 13px 10px;
+        text-align: center;
+        border-bottom: 1px solid var(--border);
+        border-right: 1px solid var(--border);
+      }
+
+      .timetable th:first-child {
+        width: 96px;
+        color: var(--accent);
+      }
+
+      .timetable td {
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+        border-right: 1px solid var(--border);
+        text-align: center;
+        vertical-align: middle;
+        height: 58px;
+      }
+
+      .hour-cell {
+        font-family: "Space Grotesk", sans-serif;
+        font-weight: 700;
+        font-size: 13.5px;
+        background: var(--glass-strong);
+        color: var(--ink);
+      }
+
+      .slot-btn {
+        width: 100%;
+        padding: 8px 6px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        transition:
+          transform 0.12s ease,
+          border-color 0.15s ease;
+      }
+
+      .slot-btn:hover {
+        border-color: var(--ink);
+      }
+
+      .slot-btn small {
+        font-size: 10.5px;
+        font-weight: 600;
+        opacity: 0.85;
+      }
+
+      .slot-funcional {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-color: var(--border-strong);
+      }
+
+      .slot-kick {
+        background: var(--cyan-soft);
+        color: var(--accent-2);
+        border-color: rgba(8, 145, 178, 0.35);
+      }
+
+      .slot-boxeo {
+        background: var(--amber-soft);
+        color: var(--amber);
+        border-color: rgba(217, 119, 6, 0.35);
+      }
+
+      .slot-empty {
+        color: var(--muted);
+        font-size: 12px;
+        opacity: 0.45;
+      }
+
+      /* =========================================================
+       SECCIÓN 2: TURNOS CLIENTES
+    ========================================================= */
+      .booking-grid {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 20px;
+        align-items: start;
+      }
+
+      .panel-card {
+        border-radius: 24px;
+        padding: 28px;
+      }
+
+      .panel-card h2 {
+        font-size: 25px;
+        margin-bottom: 6px;
+      }
+
+      .panel-sub {
+        color: var(--muted);
+        font-size: 14px;
+        margin-bottom: 20px;
+      }
+
+      .form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .form-group.full {
+        grid-column: 1 / -1;
+      }
+
+      .form-group label {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .glass-input {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-family: inherit;
+        font-size: 14px;
+        padding: 11px 13px;
+        border-radius: 12px;
+        outline: none;
+      }
+
+      .glass-input:focus {
+        border-color: var(--accent);
+      }
+
+      .booked-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .booked-item {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 13px 15px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .booked-item strong {
+        display: block;
+        font-size: 14.5px;
+      }
+
+      .booked-item span {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      .btn-cancel-mini {
+        background: var(--danger-soft);
+        color: var(--danger);
+        border: 1px solid rgba(220, 38, 38, 0.25);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 6px 10px;
+        border-radius: 9px;
+        cursor: pointer;
+      }
+
+      /* =========================================================
+       SECCIÓN 3: PANEL ADMIN (ANOTADOS, SOCIOS Y CUOTAS)
+    ========================================================= */
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+        margin-bottom: 20px;
+      }
+
+      .kpi-box {
+        border-radius: 20px;
+        padding: 20px 22px;
+      }
+
+      .kpi-box span {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .kpi-box strong {
+        display: block;
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 32px;
+        font-weight: 700;
+        margin-top: 4px;
+      }
+
+      .admin-split {
+        display: grid;
+        grid-template-columns: 0.95fr 1.05fr;
+        gap: 20px;
+        align-items: start;
+      }
+
+      .class-summary-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 14px;
+      }
+
+      .class-roster-card {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        border-radius: 15px;
+        padding: 14px 16px;
+      }
+
+      .roster-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+        gap: 8px;
+      }
+
+      .roster-top strong {
+        font-size: 15px;
+      }
+
+      .count-badge {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--border-strong);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 999px;
+      }
+
+      .roster-names {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .name-tag {
+        font-size: 12px;
+        background: var(--glass-strong);
+        border: 1px solid var(--border);
+        padding: 4px 9px;
+        border-radius: 8px;
+      }
+
+      .members-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        margin-top: 14px;
+      }
+
+      .members-table th {
+        text-align: left;
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        padding: 10px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .members-table td {
+        padding: 11px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .fee-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+
+      .fee-ok {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-color: var(--border-strong);
+      }
+
+      .fee-due {
+        background: var(--danger-soft);
+        color: var(--danger);
+        border-color: rgba(220, 38, 38, 0.3);
+      }
+
+      /* MODAL INSTALAR APP (ANDROID / IPHONE) */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 23, 0.6);
+        backdrop-filter: blur(8px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        z-index: 200;
+      }
+
+      .modal-backdrop.open {
+        display: flex;
+      }
+
+      .modal-box {
+        max-width: 440px;
+        width: 100%;
+        border-radius: 24px;
+        padding: 26px;
+        background: var(--glass-strong);
+        border: 1px solid var(--border-strong);
+        box-shadow: var(--shadow);
+      }
+
+      .modal-box h3 {
+        font-size: 22px;
+        margin-bottom: 8px;
+      }
+
+      .install-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin: 16px 0 20px;
+      }
+
+      .step-card {
+        background: var(--glass-subtle);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px 14px;
+        font-size: 13px;
+      }
+
+      /* TOAST NOTIFICACIÓN */
+      .toast {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        background: var(--glass-strong);
+        border: 1px solid var(--border-strong);
+        color: var(--ink);
+        padding: 12px 18px;
+        border-radius: 14px;
+        font-size: 13.5px;
+        font-weight: 600;
+        box-shadow: var(--shadow);
+        display: none;
+        z-index: 300;
+      }
+
+      .toast.show {
+        display: block;
+      }
+
+      /* FOOTER */
+      .footer {
+        border-top: 1px solid var(--border);
+        padding: 24px 18px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .footer strong {
+        color: var(--accent);
+      }
+
+      @media (max-width: 960px) {
+        .hero-grid,
+        .booking-grid,
+        .admin-split {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .nav-inner {
+          justify-content: center;
+        }
+        .nav-links {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .nav-btn {
+          flex: 1;
+          text-align: center;
+          padding: 8px 8px;
+          font-size: 12.5px;
+        }
+        .hero-main {
+          padding: 26px 20px;
+        }
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- NAVBAR -->
+    <header class="navbar">
+      <div class="nav-inner">
+        <a class="brand" onclick="switchView('inicio')">
+          <div class="brand-mark">CG</div>
+          <div class="brand-info">
+            <strong>CG CENTER GYM</strong>
+            <span>Av. Roca 523 · Tucumán</span>
+          </div>
+        </a>
+
+        <nav class="nav-links" aria-label="Menú principal">
+          <button
+            class="nav-btn active"
+            data-view="inicio"
+            onclick="switchView('inicio')"
+          >
+            Inicio
+          </button>
+          <button
+            class="nav-btn"
+            data-view="turnos"
+            onclick="switchView('turnos')"
+          >
+            Turnos Clientes
+          </button>
+          <button
+            class="nav-btn"
+            data-view="admin"
+            onclick="switchView('admin')"
+          >
+            Panel Admin
+          </button>
+        </nav>
+
+        <div class="nav-controls">
+          <button
+            class="icon-pill-btn app-install-btn"
+            onclick="openInstallModal()"
+            title="Descargar App en Android o iPhone"
+          >
+            📲 Instalar App
+          </button>
+          <button
+            class="icon-pill-btn"
+            id="themeToggleBtn"
+            onclick="toggleTheme()"
+            title="Cambiar modo claro/oscuro"
+          >
+            ☀️ Claro
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- =========================================================
+         VISTA 1: INICIO (LANDING + MUSCULACIÓN + CALENDARIO CLASES)
+    ========================================================= -->
+      <section id="view-inicio" class="view-panel active">
+        <div class="hero-grid">
+          <!-- HERO PRINCIPAL -->
+          <div class="hero-main glass-panel">
+            <div>
+              <div class="status-chip">
+                <span class="pulse-dot"></span>
+                Tu lugar para entrenar · San Miguel de Tucumán
+              </div>
+              <h1 style="margin-top: 16px">
+                COMENZÁ AHORA<br />
+                <span>EL CAMBIO</span>
+              </h1>
+              <p class="hero-desc" style="margin-top: 14px">
+                Entrenamiento de musculación con instructores incluidos todo el
+                día, clases grupales de Funcional incluidas en tu pase y
+                deportes de combate junto a Team Invictus. Reservá tu turno
+                online o escribinos directo por WhatsApp.
+              </p>
+            </div>
+
+            <div class="hero-cta-row">
+              <button class="btn-solid" onclick="switchView('turnos')">
+                📅 Reservar Turno Online
+              </button>
+              <a
+                class="btn-glass"
+                href="https://wa.me/5493812210814?text=Hola%20CG%20Center%20Gym!%20Quiero%20consultar%20por%20horarios%20y%20cuotas."
+                target="_blank"
+                rel="noopener"
+              >
+                💬 WhatsApp Directo
+              </a>
+            </div>
+          </div>
+
+          <!-- MUSCULACIÓN Y HORARIOS GENERALES (SEPARADO DE LAS CLASES) -->
+          <aside class="musculacion-card glass-panel">
+            <div>
+              <div class="card-kicker">
+                <span>Sala Principal · Pase Libre</span>
+                <span>Sin reserva previa</span>
+              </div>
+              <h2>Musculación y Horarios del Gym</h2>
+              <p style="font-size: 13px; color: var(--muted); margin-top: 4px">
+                Acceso libre a aparatos y seguimiento de instructores durante
+                toda la jornada abierta.
+              </p>
+            </div>
+
+            <div class="schedule-list">
+              <div class="schedule-item">
+                <span>Lunes a Viernes</span>
+                <strong>06:00 a 00:00 hs</strong>
+              </div>
+              <div class="schedule-item">
+                <span>Sábados y Feriados</span>
+                <strong>09:00 a 21:00 hs</strong>
+              </div>
+              <div class="schedule-item">
+                <span>Instructores en Sala</span>
+                <strong>Todo el día incluidos</strong>
+              </div>
+            </div>
+
+            <div class="gym-perks">
+              <div class="perk-tag">📍 Av. Roca 523</div>
+              <div class="perk-tag">🚲 Estacionamiento bicis</div>
+              <div class="perk-tag">🚿 Duchas equipadas</div>
+              <div class="perk-tag">🥗 Sector comedor</div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- CALENDARIO SEMANAL DE CLASES Y HORARIOS -->
+        <div class="calendar-wrapper glass-panel">
+          <div class="calendar-header">
+            <div>
+              <h2>Calendario Semanal de Clases y Turnos</h2>
+              <p>
+                Tocá cualquier horario del calendario para anotarte en esa
+                clase.
+              </p>
+            </div>
+            <div class="legend-pills">
+              <span class="legend-pill pill-funcional"
+                >● Funcional (Incluido)</span
+              >
+              <span class="legend-pill pill-kick"
+                >● Kick Boxing / Taekwondo</span
+              >
+              <span class="legend-pill pill-boxeo">● Boxeo Invictus</span>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="timetable" aria-label="Calendario semanal de clases">
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Lunes</th>
+                  <th>Martes</th>
+                  <th>Miércoles</th>
+                  <th>Jueves</th>
+                  <th>Viernes</th>
+                  <th>Sábado</th>
+                </tr>
+              </thead>
+              <tbody id="calendarGridBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+         VISTA 2: TURNOS CLIENTES
+    ========================================================= -->
+      <section id="view-turnos" class="view-panel">
+        <div class="booking-grid">
+          <div class="panel-card glass-panel">
+            <h2>Reservar Turno de Clase</h2>
+            <p class="panel-sub">
+              Elegí tu clase, día y horario. Tu lugar queda guardado al instante
+              y sincronizado con el gimnasio.
+            </p>
+
+            <form
+              id="bookingForm"
+              class="form-grid"
+              onsubmit="handleBookingSubmit(event)"
+            >
+              <div class="form-group">
+                <label for="clientName">Nombre y Apellido</label>
+                <input
+                  class="glass-input"
+                  type="text"
+                  id="clientName"
+                  placeholder="Ej: Sofía Méndez"
+                  required
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="clientPhone">WhatsApp</label>
+                <input
+                  class="glass-input"
+                  type="tel"
+                  id="clientPhone"
+                  placeholder="Ej: 381 555-1234"
+                  required
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="classSelect">Disciplina / Clase</label>
+                <select
+                  class="glass-input"
+                  id="classSelect"
+                  onchange="syncAvailableSlots()"
+                  required
+                >
+                  <option value="Funcional">
+                    Funcional (Incluido en Pase)
+                  </option>
+                  <option value="Kick Boxing">
+                    Kick Boxing · Team Invictus
+                  </option>
+                  <option value="Kick Boxing Infantil">
+                    Kick Boxing Infantil · Invictus
+                  </option>
+                  <option value="Boxeo">Boxeo · Team Invictus</option>
+                  <option value="Taekwondo">Taekwondo · Team Invictus</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="daySelect">Día de la Semana</label>
+                <select
+                  class="glass-input"
+                  id="daySelect"
+                  onchange="syncAvailableSlots()"
+                  required
+                >
+                  <option value="Lunes">Lunes</option>
+                  <option value="Martes">Martes</option>
+                  <option value="Miércoles">Miércoles</option>
+                  <option value="Jueves">Jueves</option>
+                  <option value="Viernes">Viernes</option>
+                  <option value="Sábado">Sábado</option>
+                </select>
+              </div>
+
+              <div class="form-group full">
+                <label for="timeSelect">Horario Disponible</label>
+                <select class="glass-input" id="timeSelect" required></select>
+              </div>
+
+              <div
+                class="form-group full"
+                style="
+                  display: flex;
+                  flex-direction: row;
+                  gap: 10px;
+                  flex-wrap: wrap;
+                  margin-top: 4px;
+                "
+              >
+                <button type="submit" class="btn-solid">
+                  ✓ Confirmar y Guardar Turno
+                </button>
+                <button
+                  type="button"
+                  class="btn-glass"
+                  onclick="sendBookingWhatsApp()"
+                >
+                  📲 Enviar Comprobante por WhatsApp
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel-card glass-panel">
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+              "
+            >
+              <h2>Mis Turnos Guardados</h2>
+              <span class="count-badge" id="myBookingsCount">0 turnos</span>
+            </div>
+            <p class="panel-sub">Turnos registrados desde este dispositivo.</p>
+
+            <div class="booked-list" id="myBookingsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+         VISTA 3: PANEL ADMIN (ANOTADOS POR CLASE + SOCIOS Y CUOTAS)
+    ========================================================= -->
+      <section id="view-admin" class="view-panel">
+        <div class="kpi-grid">
+          <div class="kpi-box glass-panel">
+            <span>Socios Registrados</span>
+            <strong id="statTotalMembers">0</strong>
+          </div>
+          <div class="kpi-box glass-panel">
+            <span>Cuotas al Día</span>
+            <strong id="statPaidMembers" style="color: var(--accent)">0</strong>
+          </div>
+          <div class="kpi-box glass-panel">
+            <span>Cuotas Vencidas / Pendientes</span>
+            <strong id="statDueMembers" style="color: var(--danger)">0</strong>
+          </div>
+          <div class="kpi-box glass-panel">
+            <span>Total Anotados en Clases</span>
+            <strong id="statTotalEnrolled" style="color: var(--accent-2)"
+              >0</strong
+            >
+          </div>
+        </div>
+
+        <div class="admin-split">
+          <!-- ANOTADOS POR CLASE -->
+          <div class="panel-card glass-panel">
+            <h2>Anotados por Clase</h2>
+            <p class="panel-sub">
+              Control de asistencia y cupos reservados por horario.
+            </p>
+            <div class="class-summary-list" id="adminClassList"></div>
+          </div>
+
+          <!-- PADRÓN DE SOCIOS Y ESTADO DE CUOTA -->
+          <div class="panel-card glass-panel">
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 10px;
+                flex-wrap: wrap;
+              "
+            >
+              <div>
+                <h2>Control de Socios y Cuotas</h2>
+                <p class="panel-sub" style="margin-bottom: 0">
+                  Tocá el estado de cuota para actualizar el pago.
+                </p>
+              </div>
+              <select
+                class="glass-input"
+                id="memberFilter"
+                onchange="renderAdminPanel()"
+                style="padding: 8px 12px; font-size: 13px"
+              >
+                <option value="all">Todos los socios</option>
+                <option value="al_dia">Solo al día</option>
+                <option value="vencida">Solo cuota vencida</option>
+              </select>
+            </div>
+
+            <div class="table-scroll" style="margin-top: 14px; border: none">
+              <table class="members-table">
+                <thead>
+                  <tr>
+                    <th>Socio</th>
+                    <th>Plan / Actividad</th>
+                    <th>Estado Cuota</th>
+                  </tr>
+                </thead>
+                <tbody id="adminMembersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <strong>CG CENTER GYM</strong> · Av. Roca 523, San Miguel de Tucumán ·
+      Plataforma Web & App diseñada por <strong>SmartMenu</strong>
+    </footer>
+
+    <!-- MODAL INSTALACIÓN APP MÓVIL (ANDROID & IPHONE) -->
+    <div
+      class="modal-backdrop"
+      id="installModal"
+      onclick="if (event.target === this) closeInstallModal();"
+    >
+      <div class="modal-box">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          "
+        >
+          <h3>Instalar App en tu Celular</h3>
+          <button class="icon-pill-btn" onclick="closeInstallModal()">✕</button>
+        </div>
+        <p style="font-size: 13.5px; color: var(--muted); margin-top: 6px">
+          Llevá los horarios y reservas de <strong>CG Center Gym</strong> en la
+          pantalla de inicio de tu teléfono sin ocupar memoria.
+        </p>
+
+        <div class="install-steps">
+          <div class="step-card" id="androidInstallBox">
+            <strong>🤖 Android (Chrome / Edge):</strong><br />
+            <span style="color: var(--muted)"
+              >Tocá el botón de instalación directa o abrí el menú
+              <strong>⋮</strong> del navegador y elegí
+              <strong>"Instalar aplicación"</strong>.</span
+            >
+            <div style="margin-top: 10px">
+              <button
+                class="btn-solid"
+                id="nativeInstallBtn"
+                style="padding: 9px 14px; font-size: 13px"
+                onclick="triggerNativeInstall()"
+              >
+                📲 Descargar e Instalar Ahora
+              </button>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <strong>🍎 iPhone / iPad (Safari):</strong><br />
+            <span style="color: var(--muted)"
+              >1. Tocá el ícono <strong>Compartir</strong> (cuadrado con flecha
+              hacia arriba) en la barra inferior.<br />2. Deslizá y elegí
+              <strong>"Agregar a inicio"</strong>.</span
+            >
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toastMsg"></div>
+
+    <script>
+      // =========================================================
+      // PWA MANIFEST DINÁMICO (PARA INSTALAR COMO APP EN CELULAR)
+      // =========================================================
+      (function setupDynamicPWA() {
+        const manifest = {
+          name: "CG Center Gym · Turnos y Horarios",
+          short_name: "CG Gym",
+          start_url: ".",
+          display: "standalone",
+          background_color: "#f1f5f9",
+          theme_color: "#059669",
+          icons: [
+            {
+              src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23059669'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold' font-size='78'%3ECG%3C/text%3E%3C/svg%3E",
+              sizes: "192x192",
+              type: "image/svg+xml",
+            },
+          ],
+        };
+        const blob = new Blob([JSON.stringify(manifest)], {
+          type: "application/json",
+        });
+        const link = document.createElement("link");
+        link.rel = "manifest";
+        link.href = URL.createObjectURL(blob);
+        document.head.appendChild(link);
+      })();
+
+      let deferredInstallPrompt = null;
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+      });
+
+      function openInstallModal() {
+        document.getElementById("installModal").classList.add("open");
+      }
+
+      function closeInstallModal() {
+        document.getElementById("installModal").classList.remove("open");
+      }
+
+      async function triggerNativeInstall() {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+          closeInstallModal();
+        } else {
+          showToast(
+            'En Android abrí el menú ⋮ del navegador y tocá "Instalar aplicación".',
+          );
+        }
+      }
+
+      // =========================================================
+      // MODO CLARO (POR DEFECTO) / MODO OSCURO
+      // =========================================================
+      function toggleTheme() {
+        const html = document.documentElement;
+        const isDark = html.getAttribute("data-theme") === "dark";
+        const next = isDark ? "light" : "dark";
+        html.setAttribute("data-theme", next);
+        document.getElementById("themeToggleBtn").textContent =
+          next === "dark" ? "☀️ Claro" : "🌙 Oscuro";
+        document
+          .getElementById("metaThemeColor")
+          .setAttribute("content", next === "dark" ? "#070b12" : "#f1f5f9");
+      }
+
+      // =========================================================
+      // NAVEGACIÓN ENTRE VISTAS
+      // =========================================================
+      function switchView(viewName) {
+        document
+          .querySelectorAll(".view-panel")
+          .forEach((p) => p.classList.remove("active"));
+        document
+          .querySelectorAll(".nav-btn")
+          .forEach((b) => b.classList.remove("active"));
+        document.getElementById("view-" + viewName).classList.add("active");
+        document
+          .querySelector(`.nav-btn[data-view="${viewName}"]`)
+          .classList.add("active");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        if (viewName === "admin") renderAdminPanel();
+        if (viewName === "turnos") renderMyBookings();
+      }
+
+      // =========================================================
+      // DATOS DEL CALENDARIO SEMANAL (HISTORIA INVICTUS + FUNCIONAL)
+      // =========================================================
+      const DAYS = [
+        "Lunes",
+        "Martes",
+        "Miércoles",
+        "Jueves",
+        "Viernes",
+        "Sábado",
+      ];
+      const SCHEDULE_ROWS = [
+        {
+          hour: "09:00 hs",
+          slots: {
+            Lunes: { name: "Funcional", type: "funcional", sub: "Incluido" },
+            Martes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Miércoles: {
+              name: "Funcional",
+              type: "funcional",
+              sub: "Incluido",
+            },
+            Jueves: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Viernes: { name: "Funcional", type: "funcional", sub: "Incluido" },
+            Sábado: { name: "Funcional", type: "funcional", sub: "Incluido" },
+          },
+        },
+        {
+          hour: "10:00 hs",
+          slots: {
+            Lunes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Martes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Miércoles: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Jueves: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Viernes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "12:00 hs",
+          slots: {
+            Lunes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Martes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Miércoles: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Jueves: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Viernes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "16:00 hs",
+          slots: {
+            Lunes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Martes: null,
+            Miércoles: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Jueves: null,
+            Viernes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "17:00 hs",
+          slots: {
+            Lunes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Martes: { name: "Taekwondo", type: "kick", sub: "Invictus" },
+            Miércoles: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Jueves: { name: "Taekwondo", type: "kick", sub: "Invictus" },
+            Viernes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "18:00 hs",
+          slots: {
+            Lunes: null,
+            Martes: {
+              name: "Kick Boxing Infantil",
+              type: "kick",
+              sub: "Invictus",
+            },
+            Miércoles: null,
+            Jueves: {
+              name: "Kick Boxing Infantil",
+              type: "kick",
+              sub: "Invictus",
+            },
+            Viernes: null,
+            Sábado: null,
+          },
+        },
+        {
+          hour: "19:00 hs",
+          slots: {
+            Lunes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Martes: null,
+            Miércoles: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Jueves: null,
+            Viernes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "20:00 hs",
+          slots: {
+            Lunes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Martes: { name: "Funcional", type: "funcional", sub: "Incluido" },
+            Miércoles: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Jueves: { name: "Funcional", type: "funcional", sub: "Incluido" },
+            Viernes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "21:00 hs",
+          slots: {
+            Lunes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Martes: { name: "Kick Boxing", type: "kick", sub: "21:30 hs" },
+            Miércoles: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Jueves: { name: "Kick Boxing", type: "kick", sub: "21:30 hs" },
+            Viernes: { name: "Kick Boxing", type: "kick", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+        {
+          hour: "22:00 hs",
+          slots: {
+            Lunes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Martes: null,
+            Miércoles: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Jueves: null,
+            Viernes: { name: "Boxeo", type: "boxeo", sub: "Invictus" },
+            Sábado: null,
+          },
+        },
+      ];
+
+      function renderCalendarGrid() {
+        const tbody = document.getElementById("calendarGridBody");
+        tbody.innerHTML = SCHEDULE_ROWS.map((row) => {
+          const cells = DAYS.map((day) => {
+            const item = row.slots[day];
+            if (!item) {
+              return `<td><span class="slot-empty">—</span></td>`;
+            }
+            const finalHour = item.sub === "21:30 hs" ? "21:30 hs" : row.hour;
+            return `
+            <td>
+              <button class="slot-btn slot-${item.type}" onclick="quickSelectSlot('${item.name}', '${day}', '${finalHour}')">
+                <span>${item.name}</span>
+                <small>${item.sub}</small>
+              </button>
+            </td>
+          `;
+          }).join("");
+
+          return `
+          <tr>
+            <td class="hour-cell">${row.hour}</td>
+            ${cells}
+          </tr>
+        `;
+        }).join("");
+      }
+
+      function quickSelectSlot(discipline, day, hour) {
+        switchView("turnos");
+        document.getElementById("classSelect").value = discipline;
+        document.getElementById("daySelect").value = day;
+        syncAvailableSlots(hour);
+        showToast(`Seleccionaste ${discipline} · ${day} ${hour}`);
+      }
+
+      // =========================================================
+      // ESTADO PERSISTENTE (RESERVAS Y SOCIOS PARA ADMIN)
+      // =========================================================
+      const STORAGE_KEY = "cg_center_gym_smartmenu_v1";
+
+      const DEFAULT_STATE = {
+        bookings: [
+          {
+            id: 101,
+            client: "Valentina Morales",
+            phone: "381 612-3344",
+            discipline: "Funcional",
+            day: "Martes",
+            time: "20:00 hs",
+          },
+          {
+            id: 102,
+            client: "Lucas Díaz",
+            phone: "381 540-8899",
+            discipline: "Funcional",
+            day: "Martes",
+            time: "20:00 hs",
+          },
+          {
+            id: 103,
+            client: "Facundo Ruiz",
+            phone: "381 498-1122",
+            discipline: "Kick Boxing",
+            day: "Lunes",
+            time: "20:00 hs",
+          },
+          {
+            id: 104,
+            client: "Camila Herrera",
+            phone: "381 677-4501",
+            discipline: "Funcional",
+            day: "Lunes",
+            time: "09:00 hs",
+          },
+          {
+            id: 105,
+            client: "Martín Sosa",
+            phone: "381 519-7730",
+            discipline: "Boxeo",
+            day: "Miércoles",
+            time: "17:00 hs",
+          },
+        ],
+        members: [
+          {
+            id: 1,
+            name: "Valentina Morales",
+            plan: "Pase Libre + Funcional",
+            status: "al_dia",
+          },
+          {
+            id: 2,
+            name: "Lucas Díaz",
+            plan: "Pase Libre Musculación",
+            status: "al_dia",
+          },
+          {
+            id: 3,
+            name: "Facundo Ruiz",
+            plan: "Team Invictus · Kick Boxing",
+            status: "al_dia",
+          },
+          {
+            id: 4,
+            name: "Camila Herrera",
+            plan: "Pase Libre + Funcional",
+            status: "vencida",
+          },
+          {
+            id: 5,
+            name: "Martín Sosa",
+            plan: "Full + Boxeo Invictus",
+            status: "al_dia",
+          },
+          {
+            id: 6,
+            name: "Sofía Peralta",
+            plan: "Pase Libre Musculación",
+            status: "vencida",
+          },
+        ],
+      };
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : structuredClone(DEFAULT_STATE);
+        } catch {
+          return structuredClone(DEFAULT_STATE);
+        }
+      }
+
+      function saveState() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      }
+
+      let appState = loadState();
+
+      // SINCRONIZAR HORARIOS DISPONIBLES SEGÚN CLASE Y DÍA
+      function syncAvailableSlots(preferredHour = null) {
+        const disc = document.getElementById("classSelect").value;
+        const day = document.getElementById("daySelect").value;
+        const timeSelect = document.getElementById("timeSelect");
+
+        const matchingHours = [];
+        SCHEDULE_ROWS.forEach((r) => {
+          const slot = r.slots[day];
+          if (slot && slot.name === disc) {
+            matchingHours.push(slot.sub === "21:30 hs" ? "21:30 hs" : r.hour);
+          }
+        });
+
+        const options = matchingHours.length
+          ? matchingHours
+          : ["09:00 hs", "17:00 hs", "20:00 hs"];
+
+        timeSelect.innerHTML = options
+          .map((h) => `<option value="${h}">${h}</option>`)
+          .join("");
+        if (preferredHour && options.includes(preferredHour)) {
+          timeSelect.value = preferredHour;
+        }
+      }
+
+      function handleBookingSubmit(e) {
+        e.preventDefault();
+        const client = document.getElementById("clientName").value.trim();
+        const phone = document.getElementById("clientPhone").value.trim();
+        const discipline = document.getElementById("classSelect").value;
+        const day = document.getElementById("daySelect").value;
+        const time = document.getElementById("timeSelect").value;
+
+        if (!client || !phone) return;
+
+        appState.bookings.unshift({
+          id: Date.now(),
+          client,
+          phone,
+          discipline,
+          day,
+          time,
+        });
+
+        const existsMember = appState.members.some(
+          (m) => m.name.toLowerCase() === client.toLowerCase(),
+        );
+        if (!existsMember) {
+          appState.members.unshift({
+            id: Date.now() + 1,
+            name: client,
+            plan: discipline,
+            status: "al_dia",
+          });
+        }
+
+        saveState();
+        renderMyBookings();
+        showToast(
+          `¡Turno guardado! ${client} · ${discipline} (${day} ${time})`,
+        );
+      }
+
+      function deleteBooking(id) {
+        appState.bookings = appState.bookings.filter((b) => b.id !== id);
+        saveState();
+        renderMyBookings();
+        renderAdminPanel();
+        showToast("Turno cancelado.");
+      }
+
+      function renderMyBookings() {
+        const list = document.getElementById("myBookingsList");
+        document.getElementById("myBookingsCount").textContent =
+          `${appState.bookings.length} turnos`;
+
+        if (!appState.bookings.length) {
+          list.innerHTML = `<p style="color: var(--muted); font-size: 13.5px;">Todavía no hay turnos reservados.</p>`;
+          return;
+        }
+
+        list.innerHTML = appState.bookings
+          .map(
+            (b) => `
+        <div class="booked-item">
+          <div>
+            <strong>${b.discipline} · ${b.day} ${b.time}</strong>
+            <span>${b.client} (${b.phone})</span>
+          </div>
+          <button class="btn-cancel-mini" onclick="deleteBooking(${b.id})">Quitar</button>
+        </div>
+      `,
+          )
+          .join("");
+      }
+
+      function sendBookingWhatsApp() {
+        const client =
+          document.getElementById("clientName").value.trim() || "Socio";
+        const discipline = document.getElementById("classSelect").value;
+        const day = document.getElementById("daySelect").value;
+        const time = document.getElementById("timeSelect").value;
+        const text = encodeURIComponent(
+          `Hola CG Center Gym! Soy ${client} y reservé mi lugar en ${discipline} el día ${day} a las ${time}.`,
+        );
+        window.open(`https://wa.me/5493812210814?text=${text}`, "_blank");
+      }
+
+      // =========================================================
+      // PANEL ADMIN: ANOTADOS POR CLASE + SOCIOS Y CUOTAS
+      // =========================================================
+      function toggleMemberFee(memberId) {
+        const member = appState.members.find((m) => m.id === memberId);
+        if (!member) return;
+        member.status = member.status === "al_dia" ? "vencida" : "al_dia";
+        saveState();
+        renderAdminPanel();
+        showToast(`Estado de ${member.name} actualizado.`);
+      }
+
+      function renderAdminPanel() {
+        const totalMembers = appState.members.length;
+        const paidMembers = appState.members.filter(
+          (m) => m.status === "al_dia",
+        ).length;
+        const dueMembers = totalMembers - paidMembers;
+        const totalEnrolled = appState.bookings.length;
+
+        document.getElementById("statTotalMembers").textContent = totalMembers;
+        document.getElementById("statPaidMembers").textContent = paidMembers;
+        document.getElementById("statDueMembers").textContent = dueMembers;
+        document.getElementById("statTotalEnrolled").textContent =
+          totalEnrolled;
+
+        // Agrupar anotados por clase + día + hora
+        const grouped = {};
+        appState.bookings.forEach((b) => {
+          const key = `${b.discipline} · ${b.day} ${b.time}`;
+          if (!grouped[key]) grouped[key] = [];
+          grouped[key].push(b.client);
+        });
+
+        const classListEl = document.getElementById("adminClassList");
+        const entries = Object.entries(grouped);
+        classListEl.innerHTML = entries.length
+          ? entries
+              .map(
+                ([label, names]) => `
+            <div class="class-roster-card">
+              <div class="roster-top">
+                <strong>${label}</strong>
+                <span class="count-badge">${names.length} anotados</span>
+              </div>
+              <div class="roster-names">
+                ${names.map((n) => `<span class="name-tag">${n}</span>`).join("")}
+              </div>
+            </div>
+          `,
+              )
+              .join("")
+          : `<p style="color: var(--muted); font-size: 13.5px;">No hay alumnos anotados en clases aún.</p>`;
+
+        // Tabla de socios y cuotas
+        const filter = document.getElementById("memberFilter").value;
+        const filteredMembers =
+          filter === "all"
+            ? appState.members
+            : appState.members.filter((m) => m.status === filter);
+
+        document.getElementById("adminMembersBody").innerHTML = filteredMembers
+          .map(
+            (m) => `
+        <tr>
+          <td><strong>${m.name}</strong></td>
+          <td style="color: var(--muted);">${m.plan}</td>
+          <td>
+            <button class="fee-pill ${m.status === "al_dia" ? "fee-ok" : "fee-due"}" onclick="toggleMemberFee(${m.id})">
+              ${m.status === "al_dia" ? "✓ Cuota al día" : "⚠ Cuota vencida"}
+            </button>
+          </td>
+        </tr>
+      `,
+          )
+          .join("");
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById("toastMsg");
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(window._toastTimer);
+        window._toastTimer = setTimeout(
+          () => toast.classList.remove("show"),
+          3200,
+        );
+      }
+
+      // INICIALIZACIÓN
+      renderCalendarGrid();
+      syncAvailableSlots();
+      renderMyBookings();
+      renderAdminPanel();
+    </script>
+  </body>
+</html>
