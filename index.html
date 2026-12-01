@@ -287,6 +287,7 @@
       }
 
       .hero-main {
+        background-color: var(--glass-strong);
         border-radius: 24px;
         padding: 36px 34px;
         position: relative;
@@ -311,6 +312,27 @@
           transparent 70%
         );
         pointer-events: none;
+        z-index: 0;
+      }
+
+      .hero-bg-photo {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0.16;
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      [data-theme="dark"] .hero-bg-photo {
+        opacity: 0.22;
+      }
+
+      .hero-main > :not(.hero-bg-photo) {
+        position: relative;
+        z-index: 1;
       }
 
       .status-chip {
@@ -1039,6 +1061,12 @@
         <div class="hero-grid">
           <!-- HERO PRINCIPAL -->
           <div class="hero-main glass-panel">
+            <img
+              class="hero-bg-photo"
+              src="https://images.unsplash.com/photo-1571902943202-507ec263e8e2?auto=format&fit=crop&w=1400&q=80"
+              alt="Sala de entrenamiento de CG Center Gym"
+              loading="lazy"
+            />
             <div>
               <div class="status-chip">
                 <span class="pulse-dot"></span>
@@ -1427,7 +1455,7 @@
           short_name: "CG Gym",
           start_url: ".",
           display: "standalone",
-          background_color: "#f1f5f9",
+          background_color: "#070b12",
           theme_color: "#059669",
           icons: [
             {
@@ -1474,7 +1502,7 @@
       }
 
       // =========================================================
-      // MODO CLARO (POR DEFECTO) / MODO OSCURO
+      // MODO OSCURO (POR DEFECTO) / MODO CLARO
       // =========================================================
       function toggleTheme() {
         const html = document.documentElement;
@@ -1653,21 +1681,21 @@
             }
             const finalHour = item.sub === "21:30 hs" ? "21:30 hs" : row.hour;
             return `
-            <td>
-              <button class="slot-btn slot-${item.type}" onclick="quickSelectSlot('${item.name}', '${day}', '${finalHour}')">
-                <span>${item.name}</span>
-                <small>${item.sub}</small>
-              </button>
-            </td>
-          `;
+              <td>
+                <button class="slot-btn slot-${item.type}" onclick="quickSelectSlot('${item.name}', '${day}', '${finalHour}')">
+                  <span>${item.name}</span>
+                  <small>${item.sub}</small>
+                </button>
+              </td>
+            `;
           }).join("");
 
           return `
-          <tr>
-            <td class="hour-cell">${row.hour}</td>
-            ${cells}
-          </tr>
-        `;
+            <tr>
+              <td class="hour-cell">${row.hour}</td>
+              ${cells}
+            </tr>
+          `;
         }).join("");
       }
 
@@ -1782,7 +1810,6 @@
 
       let appState = loadState();
 
-      // SINCRONIZAR HORARIOS DISPONIBLES SEGÚN CLASE Y DÍA
       function syncAvailableSlots(preferredHour = null) {
         const disc = document.getElementById("classSelect").value;
         const day = document.getElementById("daySelect").value;
@@ -1867,14 +1894,14 @@
         list.innerHTML = appState.bookings
           .map(
             (b) => `
-        <div class="booked-item">
-          <div>
-            <strong>${b.discipline} · ${b.day} ${b.time}</strong>
-            <span>${b.client} (${b.phone})</span>
+          <div class="booked-item">
+            <div>
+              <strong>${b.discipline} · ${b.day} ${b.time}</strong>
+              <span>${b.client} (${b.phone})</span>
+            </div>
+            <button class="btn-cancel-mini" onclick="deleteBooking(${b.id})">Quitar</button>
           </div>
-          <button class="btn-cancel-mini" onclick="deleteBooking(${b.id})">Quitar</button>
-        </div>
-      `,
+        `,
           )
           .join("");
       }
@@ -1888,7 +1915,11 @@
         const text = encodeURIComponent(
           `Hola CG Center Gym! Soy ${client} y reservé mi lugar en ${discipline} el día ${day} a las ${time}.`,
         );
-        window.open(`https://wa.me/5493812210814?text=${text}`, "_blank");
+        window.open(
+          `https://wa.me/5493812210814?text=${text}`,
+          "_blank",
+          "noopener",
+        );
       }
 
       // =========================================================
@@ -1917,7 +1948,6 @@
         document.getElementById("statTotalEnrolled").textContent =
           totalEnrolled;
 
-        // Agrupar anotados por clase + día + hora
         const grouped = {};
         appState.bookings.forEach((b) => {
           const key = `${b.discipline} · ${b.day} ${b.time}`;
@@ -1945,7 +1975,6 @@
               .join("")
           : `<p style="color: var(--muted); font-size: 13.5px;">No hay alumnos anotados en clases aún.</p>`;
 
-        // Tabla de socios y cuotas
         const filter = document.getElementById("memberFilter").value;
         const filteredMembers =
           filter === "all"
@@ -1955,16 +1984,16 @@
         document.getElementById("adminMembersBody").innerHTML = filteredMembers
           .map(
             (m) => `
-        <tr>
-          <td><strong>${m.name}</strong></td>
-          <td style="color: var(--muted);">${m.plan}</td>
-          <td>
-            <button class="fee-pill ${m.status === "al_dia" ? "fee-ok" : "fee-due"}" onclick="toggleMemberFee(${m.id})">
-              ${m.status === "al_dia" ? "✓ Cuota al día" : "⚠ Cuota vencida"}
-            </button>
-          </td>
-        </tr>
-      `,
+          <tr>
+            <td><strong>${m.name}</strong></td>
+            <td style="color: var(--muted);">${m.plan}</td>
+            <td>
+              <button class="fee-pill ${m.status === "al_dia" ? "fee-ok" : "fee-due"}" onclick="toggleMemberFee(${m.id})">
+                ${m.status === "al_dia" ? "✓ Cuota al día" : "⚠ Cuota vencida"}
+              </button>
+            </td>
+          </tr>
+        `,
           )
           .join("");
       }
