@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+/* =========================================================
+   MODO CLARO ESTÉTICO: AZUL CELESTE Y GRIS CLARO SUAVE
+   ========================================================= */
+html.theme-light,
+html.theme-light body {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+/* Fondos principales y tarjetas */
+html.theme-light .bg-zinc-950 {
+  background-color: #f1f5f9 !important;
+}
+
+html.theme-light .bg-zinc-950\/95,
+html.theme-light .bg-zinc-950\/90,
+html.theme-light .bg-zinc-950\/85,
+html.theme-light .bg-zinc-950\/80,
+html.theme-light .bg-zinc-950\/60,
+html.theme-light .bg-zinc-950\/40,
+html.theme-light .bg-zinc-950\/30 {
+  background-color: #f8fafc !important;
+}
+
+html.theme-light .bg-zinc-900,
+html.theme-light .bg-zinc-900\/95,
+html.theme-light .bg-zinc-900\/90,
+html.theme-light .bg-zinc-900\/85,
+html.theme-light .bg-zinc-900\/80,
+html.theme-light .bg-zinc-900\/75,
+html.theme-light .bg-zinc-900\/70 {
+  background-color: #ffffff !important;
+  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.06);
+}
+
+html.theme-light .bg-zinc-800 {
+  background-color: #e2e8f0 !important;
+  color: #1e293b !important;
+}
+
+/* Bordes suaves gris claro */
+html.theme-light .border-zinc-900,
+html.theme-light .border-zinc-800,
+html.theme-light .border-zinc-700 {
+  border-color: #cbd5e1 !important;
+}
+
+/* Jerarquía de textos oscuros legibles */
+html.theme-light .text-white {
+  color: #0f172a !important;
+}
+
+html.theme-light .text-zinc-100,
+html.theme-light .text-zinc-200 {
+  color: #1e293b !important;
+}
+
+html.theme-light .text-zinc-300 {
+  color: #334155 !important;
+}
+
+html.theme-light .text-zinc-400 {
+  color: #475569 !important;
+}
+
+html.theme-light .text-zinc-500 {
+  color: #64748b !important;
+}
+
+/* Acento principal transformado a Azul Celeste Estético (#0284c7) */
+html.theme-light .bg-lime-400 {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+html.theme-light .bg-lime-400:hover,
+html.theme-light .hover\:bg-lime-300:hover {
+  background-color: #0369a1 !important;
+}
+
+html.theme-light .bg-lime-400.text-zinc-950,
+html.theme-light .bg-lime-400 .text-zinc-950 {
+  color: #ffffff !important;
+}
+
+html.theme-light .text-lime-400,
+html.theme-light .text-lime-300 {
+  color: #0284c7 !important;
+}
+
+html.theme-light .border-lime-400,
+html.theme-light .border-lime-400\/60,
+html.theme-light .border-lime-400\/50,
+html.theme-light .border-lime-400\/40,
+html.theme-light .border-lime-400\/30 {
+  border-color: rgba(2, 132, 199, 0.38) !important;
+}
+
+html.theme-light .bg-lime-400\/10,
+html.theme-light .bg-lime-400\/15 {
+  background-color: rgba(14, 165, 233, 0.1) !important;
+}
+
+/* Estados semánticos suaves en modo claro */
+html.theme-light .text-emerald-300,
+html.theme-light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.theme-light .text-amber-200,
+html.theme-light .text-amber-300,
+html.theme-light .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.theme-light .text-red-300,
+html.theme-light .text-red-400 {
+  color: #b91c1c !important;
+}
+
+html.theme-light .text-sky-300,
+html.theme-light .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+/* Mantener fondo oscuro en backdrops de modales */
+html.theme-light .bg-black\/80 {
+  background-color: rgba(15, 23, 42, 0.65) !important;
+}
+html.theme-light .bg-black\/85 {
+  background-color: rgba(15, 23, 42, 0.75) !important;
+}
