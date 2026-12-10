@@ -20,6 +20,7 @@ import api from "./services/api";
 import AuthModal from "./components/AuthModal";
 import ImageLightboxModal from "./components/ImageLightboxModal";
 import DailyWelcomeBanner from "./components/DailyWelcomeBanner";
+import InstallAppButton from "./components/InstallAppButton";
 import AdminView from "./views/AdminView";
 import EmployeeView from "./views/EmployeeView";
 import TrainerView from "./views/TrainerView";
@@ -429,8 +430,10 @@ export default function App() {
             </div>
           )}
 
-          {/* Botones de navegación + Selector Modo Claro / Oscuro */}
+          {/* Botones de navegación + Instalar App + Modo Claro / Oscuro */}
           <div className="flex items-center gap-2">
+            <InstallAppButton />
+
             <button
               type="button"
               onClick={() => setLightMode(!lightMode)}
@@ -837,12 +840,15 @@ export default function App() {
       </main>
 
       <footer className="border-t border-zinc-800 py-5 text-center text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-center gap-2">
-          <MapPin className="w-3.5 h-3.5 text-lime-400" />
-          <span>
-            CG Center Gym ·{" "}
-            {siteConfig?.address || "Av. Roca 523 · San Miguel de Tucumán"}
-          </span>
+        <div className="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-center gap-3">
+          <div className="inline-flex items-center gap-2">
+            <MapPin className="w-3.5 h-3.5 text-lime-400" />
+            <span>
+              CG Center Gym ·{" "}
+              {siteConfig?.address || "Av. Roca 523 · San Miguel de Tucumán"}
+            </span>
+          </div>
+          <InstallAppButton />
         </div>
       </footer>
     </div>
