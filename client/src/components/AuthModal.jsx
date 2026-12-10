@@ -50,7 +50,7 @@ export default function AuthModal({ open, onClose, onSuccess }) {
     } catch (err) {
       setError(
         err.response?.data?.error ||
-          "No se pudo iniciar sesión. Verificá tus datos o que el servidor esté encendido.",
+          "No se pudo iniciar sesión. Verificá tus datos e intentá nuevamente.",
       );
     } finally {
       setLoading(false);
@@ -80,38 +80,6 @@ export default function AuthModal({ open, onClose, onSuccess }) {
     } finally {
       setLoading(false);
     }
-  };
-
-  const accesoRapido = async (candidatos) => {
-    setError("");
-    setLoading(true);
-    const lista = Array.isArray(candidatos) ? candidatos : [candidatos];
-
-    for (const correo of lista) {
-      try {
-        const { data } = await api.post("/auth/login", {
-          identifier: correo,
-          email: correo,
-          password: "123456",
-        });
-        localStorage.setItem("cg_token", data.token);
-        await onSuccess(data.user);
-        setLoading(false);
-        onClose();
-        return;
-      } catch (err) {
-        if (!err.response) {
-          setError("No hay conexión con el servidor (puerto 5000).");
-          setLoading(false);
-          return;
-        }
-      }
-    }
-
-    setError(
-      "No coincidió el usuario de acceso rápido. Verificá haber ejecutado el seed.",
-    );
-    setLoading(false);
   };
 
   return (
@@ -393,35 +361,6 @@ export default function AuthModal({ open, onClose, onSuccess }) {
             </button>
           </form>
         )}
-
-        {/* Accesos rápidos del equipo */}
-        <div className="pt-3 border-t border-zinc-800 space-y-2">
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
-            Accesos rápidos equipo (clave: 123456)
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              {
-                label: "Admin CG",
-                emails: ["admin@cgcenter.com", "maria@cgcenter.com"],
-              },
-              { label: "Prof. Micaela", emails: ["micaela@cgcenter.com"] },
-              { label: "Prof. Franco", emails: ["franco@cgcenter.com"] },
-              { label: "Prof. Diego", emails: ["diego@cgcenter.com"] },
-              { label: "Fernanda (Rec.)", emails: ["fernanda@cgcenter.com"] },
-              { label: "Enzo (Rec.)", emails: ["enzo@cgcenter.com"] },
-            ].map((acc) => (
-              <button
-                key={acc.label}
-                type="button"
-                onClick={() => accesoRapido(acc.emails)}
-                className="text-[11px] bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 px-2.5 py-1 rounded-lg cursor-pointer"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -36,6 +36,27 @@ const ROL_BADGE = {
   client: "SOCIO CG",
 };
 
+const DIAS_SEMANA = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+];
+
+const normalizarTexto = (txt = "") =>
+  txt
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const horaAMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
 const FORMATEAR_FECHA = (fechaStr) => {
   if (!fechaStr) return "";
   const [y, m, d] = fechaStr.split("-");
@@ -732,7 +753,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* Horarios de Clases Grupales */}
+            {/* Calendario Semanal en Columnas (Lunes a Sábado ordenados por hora) */}
             {publicClasses.length > 0 && (
               <section className="space-y-4">
                 <div>
@@ -744,23 +765,70 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {publicClasses.map((cls) => (
-                    <div
-                      key={cls._id}
-                      className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-1"
-                    >
-                      <div className="text-xs font-black text-lime-400">
-                        {cls.dayOfWeek} · {cls.startTime} hs
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
+                  {DIAS_SEMANA.map((dia) => {
+                    const clasesDelDia = publicClasses
+                      .filter(
+                        (c) =>
+                          normalizarTexto(c.dayOfWeek) === normalizarTexto(dia),
+                      )
+                      .sort(
+                        (a, b) =>
+                          horaAMinutos(a.startTime) - horaAMinutos(b.startTime),
+                      );
+
+                    return (
+                      <div
+                        key={dia}
+                        className="bg-zinc-900/85 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
+                      >
+                        {/* Encabezado de la columna del día */}
+                        <div className="bg-zinc-950 border-b border-zinc-800 px-3.5 py-2.5 flex items-center justify-between">
+                          <span className="font-black text-xs uppercase tracking-wider text-lime-400">
+                            {dia}
+                          </span>
+                          <span className="text-[11px] font-bold text-zinc-500">
+                            {clasesDelDia.length}
+                          </span>
+                        </div>
+
+                        {/* Clases ordenadas cronológicamente debajo del día */}
+                        <div className="p-2.5 space-y-2.5">
+                          {clasesDelDia.length === 0 ? (
+                            <div className="text-[11px] text-zinc-500 text-center py-6 px-2">
+                              Musculación libre
+                            </div>
+                          ) : (
+                            clasesDelDia.map((cls) => (
+                              <div
+                                key={cls._id}
+                                className="bg-zinc-950/90 border border-zinc-800 hover:border-lime-400/50 rounded-xl p-3 space-y-1 transition"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-xs font-black text-lime-400">
+                                    {cls.startTime} hs
+                                  </span>
+                                  {cls.price && (
+                                    <span className="text-[10px] font-bold bg-sky-500/15 text-sky-400 px-1.5 py-0.5 rounded-md">
+                                      {cls.price}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="font-bold text-white text-sm leading-snug">
+                                  {cls.title}
+                                </div>
+
+                                <div className="text-[11px] text-zinc-400">
+                                  Profe: {cls.trainer?.name || "Staff CG"}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
                       </div>
-                      <div className="font-bold text-white text-sm">
-                        {cls.title}
-                      </div>
-                      <div className="text-xs text-zinc-400">
-                        Profe: {cls.trainer?.name || "Staff CG"}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}

@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import ConfirmModal from "../components/ConfirmModal";
-import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import { clasificarEstadoCliente } from "./AdminView";
 import api from "../services/api";
 
@@ -56,9 +55,10 @@ export default function EmployeeView({
   const [busqueda, setBusqueda] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
 
-  // Calculadora de cuota
+  // Calculadora de cuota con descuento (%)
   const [planSeleccionado, setPlanSeleccionado] = useState("");
   const [entregaAhora, setEntregaAhora] = useState("");
+  const [descuentoPct, setDescuentoPct] = useState("0");
 
   // Producto seleccionado dentro de la ficha del socio
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -95,20 +95,37 @@ export default function EmployeeView({
 
   const socioActivo = socios.find((s) => s._id === selectedClientId) || null;
 
-  const abrirFichaSocio = (socio) => {
-    setSelectedClientId(socio._id);
-    const planActual = socio.membership?.plan || planesDisponibles[0].name;
-    setPlanSeleccionado(planActual);
-
+  const calcularNetoConDescuento = (socio, planNombre, pctValor) => {
     const infoPlan =
-      planesDisponibles.find((p) => p.name === planActual) ||
+      planesDisponibles.find((p) => p.name === planNombre) ||
       planesDisponibles[0];
     const deudaPrevia = socio.membership?.balanceDue || 0;
     const saldoFavor = socio.membership?.creditBalance || 0;
     const baseCobro = deudaPrevia > 0 ? deudaPrevia : infoPlan.priceNum;
-    const neto = Math.max(0, baseCobro - saldoFavor);
 
+    const pct = Math.min(100, Math.max(0, Number(pctValor) || 0));
+    const montoDescuento = Math.round((baseCobro * pct) / 100);
+    const baseConDescuento = Math.max(0, baseCobro - montoDescuento);
+    const neto = Math.max(0, baseConDescuento - saldoFavor);
+
+    return {
+      infoPlan,
+      baseCobro,
+      pct,
+      montoDescuento,
+      neto,
+    };
+  };
+
+  const abrirFichaSocio = (socio) => {
+    setSelectedClientId(socio._id);
+    const planActual = socio.membership?.plan || planesDisponibles[0].name;
+    setPlanSeleccionado(planActual);
+    setDescuentoPct("0");
+
+    const { neto } = calcularNetoConDescuento(socio, planActual, 0);
     setEntregaAhora(String(neto));
+
     if (products.length > 0 && !selectedProductId) {
       setSelectedProductId(products[0]._id);
     }
@@ -117,52 +134,66 @@ export default function EmployeeView({
   const cambiarPlanEnFicha = (nuevoPlanNombre) => {
     setPlanSeleccionado(nuevoPlanNombre);
     if (!socioActivo) return;
-    const infoPlan =
-      planesDisponibles.find((p) => p.name === nuevoPlanNombre) ||
-      planesDisponibles[0];
-    const deudaPrevia = socioActivo.membership?.balanceDue || 0;
-    const saldoFavor = socioActivo.membership?.creditBalance || 0;
-    const baseCobro = deudaPrevia > 0 ? deudaPrevia : infoPlan.priceNum;
-    const neto = Math.max(0, baseCobro - saldoFavor);
+    const { neto } = calcularNetoConDescuento(
+      socioActivo,
+      nuevoPlanNombre,
+      descuentoPct,
+    );
+    setEntregaAhora(String(neto));
+  };
+
+  const cambiarDescuentoEnFicha = (nuevoPctStr) => {
+    setDescuentoPct(nuevoPctStr);
+    if (!socioActivo) return;
+    const { neto } = calcularNetoConDescuento(
+      socioActivo,
+      planSeleccionado,
+      nuevoPctStr,
+    );
     setEntregaAhora(String(neto));
   };
 
   const calcularEstadoPago = () => {
     if (!socioActivo) return null;
-    const infoPlan =
-      planesDisponibles.find((p) => p.name === planSeleccionado) ||
-      planesDisponibles[0];
-    const deudaPrevia = socioActivo.membership?.balanceDue || 0;
-    const saldoFavor = socioActivo.membership?.creditBalance || 0;
-    const baseCobro = deudaPrevia > 0 ? deudaPrevia : infoPlan.priceNum;
-    const netoRequerido = Math.max(0, baseCobro - saldoFavor);
+    const { infoPlan, pct, montoDescuento, neto } = calcularNetoConDescuento(
+      socioActivo,
+      planSeleccionado,
+      descuentoPct,
+    );
     const montoIngresado = Number(entregaAhora) || 0;
+    const tagDesc =
+      pct > 0
+        ? ` (Desc. ${pct}% = -$${montoDescuento.toLocaleString("es-AR")})`
+        : "";
 
-    if (montoIngresado === netoRequerido) {
+    if (montoIngresado === neto) {
       return {
         tipo: "exacto",
-        netoRequerido,
+        netoRequerido: neto,
         precioPlan: infoPlan.priceNum,
-        texto: "Paga el total exacto · ¡Muchas gracias, cuota al día!",
+        pct,
+        texto: `Paga el total exacto${tagDesc} · ¡Muchas gracias, cuota al día!`,
       };
     }
-    if (montoIngresado < netoRequerido) {
-      const falta = netoRequerido - montoIngresado;
+    if (montoIngresado < neto) {
+      const falta = neto - montoIngresado;
       return {
         tipo: "parcial",
-        netoRequerido,
+        netoRequerido: neto,
         precioPlan: infoPlan.priceNum,
+        pct,
         falta,
-        texto: `Entrega parcial · Le queda un saldo pendiente de $${falta.toLocaleString("es-AR")}`,
+        texto: `Entrega parcial${tagDesc} · Le queda un saldo pendiente de $${falta.toLocaleString("es-AR")}`,
       };
     }
-    const aFavor = montoIngresado - netoRequerido;
+    const aFavor = montoIngresado - neto;
     return {
       tipo: "favor",
-      netoRequerido,
+      netoRequerido: neto,
       precioPlan: infoPlan.priceNum,
+      pct,
       aFavor,
-      texto: `Paga de más · Queda con saldo a favor de $${aFavor.toLocaleString("es-AR")}`,
+      texto: `Paga de más${tagDesc} · Queda con saldo a favor de $${aFavor.toLocaleString("es-AR")}`,
     };
   };
 
@@ -216,24 +247,28 @@ export default function EmployeeView({
       const { data } = await api.post(`/ops/clients/${socioActivo._id}/renew`, {
         plan: planSeleccionado,
         planPrice: calc.precioPlan,
+        discountPercent: calc.pct,
         amountARS: Number(entregaAhora) || 0,
       });
 
+      const tagDesc = calc.pct > 0 ? ` (Desc. ${calc.pct}%)` : "";
+
       if (data.isPartial) {
         notificar(
-          `Entrega registrada. Saldo pendiente: $${data.balanceDue.toLocaleString("es-AR")}`,
+          `Entrega registrada${tagDesc}. Saldo pendiente: $${data.balanceDue.toLocaleString("es-AR")}`,
         );
       } else if (data.creditBalance > 0) {
         notificar(
-          `¡Cuota al día! Saldo a favor: $${data.creditBalance.toLocaleString("es-AR")}`,
+          `¡Cuota al día${tagDesc}! Saldo a favor: $${data.creditBalance.toLocaleString("es-AR")}`,
         );
       } else {
         notificar(
           data.onTime
-            ? `¡Pago total al día de ${socioActivo.name}! (+100 pts)`
-            : `Pago total registrado para ${socioActivo.name}`,
+            ? `¡Pago total al día de ${socioActivo.name}${tagDesc}! (+${data.pointsAwarded ?? 100} pts)`
+            : `Pago total registrado para ${socioActivo.name}${tagDesc}`,
         );
       }
+      setDescuentoPct("0");
       await onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "Error al registrar el pago");
@@ -624,7 +659,7 @@ export default function EmployeeView({
                     Cuota (Calculadora Inteligente)
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-2.5">
                     <div>
                       <label className="block text-[11px] text-zinc-400 mb-1">
                         Plan del Socio (Precio Automático)
@@ -642,17 +677,40 @@ export default function EmployeeView({
                       </select>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">
-                        Entrega Ahora ($) · Total a cubrir: $
-                        {calc.netoRequerido.toLocaleString("es-AR")}
-                      </label>
-                      <input
-                        type="number"
-                        value={entregaAhora}
-                        onChange={(e) => setEntregaAhora(e.target.value)}
-                        className="w-full bg-zinc-900 border border-lime-400/50 rounded-xl px-3 py-2 text-sm font-black text-lime-400 outline-none"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Entrega Ahora ($)
+                        </label>
+                        <input
+                          type="number"
+                          value={entregaAhora}
+                          onChange={(e) => setEntregaAhora(e.target.value)}
+                          className="w-full bg-zinc-900 border border-lime-400/50 rounded-xl px-3 py-2 text-sm font-black text-lime-400 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Descuento
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={descuentoPct}
+                            onChange={(e) =>
+                              cambiarDescuentoEnFicha(e.target.value)
+                            }
+                            placeholder="0"
+                            className="w-full bg-zinc-900 border border-sky-400/50 rounded-xl pl-3 pr-8 py-2 text-sm font-black text-sky-400 outline-none"
+                          />
+                          <span className="absolute right-3 top-2 text-sm font-black text-zinc-400 pointer-events-none">
+                            %
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
 

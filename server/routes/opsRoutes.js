@@ -176,7 +176,7 @@ router.delete(
 );
 
 // =========================================================
-// 2. CLIENTES: APROBACIÓN, CALCULADORA DE CUOTAS, BONOS Y DNI
+// 2. CLIENTES: APROBACIÓN, CALCULADORA DE CUOTAS CON DESCUENTO, BONOS Y DNI
 // =========================================================
 router.post(
   "/clients/:id/approve",
@@ -264,7 +264,7 @@ router.delete(
   },
 );
 
-// Cobro inteligente: exacto, parcial (debe saldo) o excedente (saldo a favor)
+// Cobro inteligente: exacto, parcial, excedente o con descuento % por premio/promo
 router.post("/clients/:id/renew", protect, async (req, res) => {
   try {
     const puedeCobrar =
@@ -276,7 +276,7 @@ router.post("/clients/:id/renew", protect, async (req, res) => {
         .json({ error: "No tenés permiso para registrar cobros de cuotas." });
     }
 
-    const { plan, planPrice, amountARS } = req.body;
+    const { plan, planPrice, amountARS, discountPercent } = req.body;
     const client = await User.findById(req.params.id);
     if (!client) {
       return res.status(404).json({ error: "Cliente no encontrado." });
@@ -297,7 +297,16 @@ router.post("/clients/:id/renew", protect, async (req, res) => {
     const saldoFavorPrevio = client.membership?.creditBalance || 0;
 
     const totalACubrir = deudaPrevia > 0 ? deudaPrevia : precioBase;
-    const netoRequerido = Math.max(0, totalACubrir - saldoFavorPrevio);
+
+    // Aplicar porcentaje de descuento (0 a 100%)
+    const descuentoPct = Math.min(
+      100,
+      Math.max(0, Number(discountPercent) || 0),
+    );
+    const montoDescuento = Math.round((totalACubrir * descuentoPct) / 100);
+    const totalConDescuento = Math.max(0, totalACubrir - montoDescuento);
+
+    const netoRequerido = Math.max(0, totalConDescuento - saldoFavorPrevio);
     const pagoActual =
       amountARS !== undefined && amountARS !== ""
         ? Number(amountARS)
@@ -356,7 +365,8 @@ router.post("/clients/:id/renew", protect, async (req, res) => {
 
     await client.save();
 
-    let detalleTx = `${nombrePlan} · Pago $${pagoActual.toLocaleString("es-AR")}`;
+    const tagDescuento = descuentoPct > 0 ? ` · Desc. ${descuentoPct}%` : "";
+    let detalleTx = `${nombrePlan}${tagDescuento} · Pago $${pagoActual.toLocaleString("es-AR")}`;
     if (esParcial) {
       detalleTx += ` (Parcial · Resta $${nuevoSaldoPendiente.toLocaleString("es-AR")})`;
     } else if (nuevoSaldoFavor > 0) {
@@ -381,6 +391,7 @@ router.post("/clients/:id/renew", protect, async (req, res) => {
       ok: true,
       onTime: pagoATiempo,
       isPartial: esParcial,
+      discountPercent: descuentoPct,
       balanceDue: nuevoSaldoPendiente,
       creditBalance: nuevoSaldoFavor,
       pointsAwarded: puntosGanados,
@@ -404,7 +415,7 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
         .json({ error: "No tenés permiso para otorgar puntos." });
     }
 
-    const { promoType } = req.body; // 'ig_story' | 'google_review'
+    const { promoType } = req.body;
     const client = await User.findById(req.params.id);
     if (!client) {
       return res.status(404).json({ error: "Socio no encontrado." });
@@ -842,7 +853,7 @@ router.get(
 );
 
 // =========================================================
-// 4. CHAT PRIVADO 1 A 1 DEL EQUIPO (TEXTO + IMÁGENES + POP-UP + BORRADO INDIVIDUAL / ADMIN)
+// 4. CHAT PRIVADO 1 A 1 DEL EQUIPO
 // =========================================================
 router.get(
   "/staff-chat",

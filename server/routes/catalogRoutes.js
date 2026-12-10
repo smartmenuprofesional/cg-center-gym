@@ -2,7 +2,7 @@ const express = require("express");
 const multer = require("multer");
 const SiteConfig = require("../models/SiteConfig");
 const Machine = require("../models/Machine");
-const GymClass = require("../models/GymClass");
+const ClassSession = require("../models/ClassSession");
 const Product = require("../models/Product");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
 const { subirImagenCloudinary } = require("../config/cloudinary");
@@ -57,7 +57,7 @@ const obtenerOCrearConfig = async () => {
   return config;
 };
 
-// Configuración pública completa (filtra carteles vencidos)
+// Configuración pública completa (filtra carteles vencidos y trae todas las clases activas)
 router.get("/public", async (req, res) => {
   try {
     const config = await obtenerOCrearConfig();
@@ -82,12 +82,15 @@ router.get("/public", async (req, res) => {
       (n) => n.active && (!n.expiresAt || new Date(n.expiresAt) > ahora),
     );
 
-    const classes = await GymClass.find()
-      .populate("trainer", "name positionTitle")
+    const classes = await ClassSession.find({ isActive: { $ne: false } })
+      .populate("trainer", "name positionTitle avatar")
+      .populate("bookedUsers", "name avatar")
+      .populate("dateBookings.user", "name avatar dni")
       .sort({ dayOfWeek: 1, startTime: 1 });
 
     res.json({ ok: true, config: obj, classes });
   } catch (error) {
+    console.error("Error en /catalog/public:", error);
     res.status(500).json({ error: "Error al cargar la portada pública." });
   }
 });
