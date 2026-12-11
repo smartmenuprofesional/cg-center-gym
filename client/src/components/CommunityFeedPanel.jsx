@@ -39,7 +39,7 @@ const BADGE_ROL = {
     label: "Socio CG",
     style:
       "bg-gradient-to-r from-lime-400/20 to-emerald-400/20 border-lime-400/40 text-lime-300",
-    ring: "from-lime-400 to-sky-400",
+    ring: "from-lime-400 to-emerald-400",
   },
 };
 
@@ -47,6 +47,7 @@ export default function CommunityFeedPanel({
   user,
   posts = [],
   pointsForPost = 20,
+  annualRankingStarted = true,
   canCreate = true,
   onRefresh,
   onPreviewImage,
@@ -57,6 +58,9 @@ export default function CommunityFeedPanel({
   const [posting, setPosting] = useState(false);
 
   const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+  const ptsActivos = Number(pointsForPost) || 0;
+  const sumaPuntos =
+    user?.role === "client" && annualRankingStarted && ptsActivos > 0;
 
   const handlePublicar = async (e) => {
     e.preventDefault();
@@ -71,8 +75,8 @@ export default function CommunityFeedPanel({
       setContent("");
       setImageFile(null);
       notificar(
-        user?.role === "client"
-          ? `¡Publicado en la comunidad! (+${pointsForPost} pts)`
+        sumaPuntos
+          ? `¡Publicado en la comunidad! (+${ptsActivos} pts)`
           : "¡Publicado en el muro de comunidad!",
       );
       onRefresh();
@@ -104,9 +108,9 @@ export default function CommunityFeedPanel({
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      <div className="rounded-3xl p-5 bg-gradient-to-r from-sky-500/15 via-indigo-500/10 to-emerald-500/15 border border-sky-400/30 flex items-center justify-between gap-3">
+      <div className="rounded-3xl p-5 bg-gradient-to-r from-lime-400/15 via-emerald-500/10 to-zinc-900 border border-lime-400/30 flex items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-sky-400">
+          <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-lime-400">
             <HeartHandshake className="w-4 h-4" /> Comunidad CG Center Gym
           </div>
           <p className="text-xs text-zinc-300">
@@ -129,16 +133,16 @@ export default function CommunityFeedPanel({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder={
-              user?.role === "client"
-                ? `¿Qué entrenaste hoy, ${user.name}? Publicá y sumá +${pointsForPost} puntos...`
+              sumaPuntos
+                ? `¿Qué entrenaste hoy, ${user.name}? Publicá y sumá +${ptsActivos} puntos...`
                 : `Compartí un mensaje motivador o novedad con la comunidad, ${user?.name}...`
             }
-            className="w-full bg-zinc-950 border border-zinc-800 focus:border-sky-400 rounded-2xl p-3.5 text-sm outline-none resize-none"
+            className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-2xl p-3.5 text-sm outline-none resize-none"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-300 hover:text-sky-400 bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-xl cursor-pointer transition">
-              <ImageIcon className="w-4 h-4 text-sky-400" />
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-300 hover:text-lime-400 bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-xl cursor-pointer transition">
+              <ImageIcon className="w-4 h-4 text-lime-400" />
               <span className="truncate max-w-[180px]">
                 {imageFile ? imageFile.name : "Agregar foto"}
               </span>
@@ -153,14 +157,14 @@ export default function CommunityFeedPanel({
             <button
               type="submit"
               disabled={posting || !content.trim()}
-              className="bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 disabled:opacity-50 text-white font-black text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-md"
+              className="bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shadow-md"
             >
               <Send className="w-3.5 h-3.5" />
               <span>
                 {posting
                   ? "Publicando..."
-                  : user?.role === "client"
-                    ? `Publicar (+${pointsForPost} pts)`
+                  : sumaPuntos
+                    ? `Publicar (+${ptsActivos} pts)`
                     : "Publicar"}
               </span>
             </button>
@@ -170,7 +174,7 @@ export default function CommunityFeedPanel({
 
       {posts.length === 0 ? (
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-3xl p-8 text-center space-y-2">
-          <Sparkles className="w-7 h-7 text-sky-400 mx-auto" />
+          <Sparkles className="w-7 h-7 text-lime-400 mx-auto" />
           <div className="font-bold text-white text-sm">
             El muro está listo para estrenarse
           </div>
@@ -194,7 +198,7 @@ export default function CommunityFeedPanel({
             return (
               <article
                 key={p._id}
-                className="bg-zinc-900/90 border border-zinc-800 hover:border-sky-400/40 rounded-3xl p-4 sm:p-5 space-y-3.5 transition shadow-md"
+                className="bg-zinc-900/90 border border-zinc-800 hover:border-lime-400/40 rounded-3xl p-4 sm:p-5 space-y-3.5 transition shadow-md"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
@@ -206,7 +210,7 @@ export default function CommunityFeedPanel({
                           p.author?.avatar?.url ||
                           `https://ui-avatars.com/api/?name=${encodeURIComponent(
                             p.author?.name || "CG",
-                          )}&background=0f172a&color=38bdf8&bold=true`
+                          )}&background=09090b&color=a3e635&bold=true`
                         }
                         alt={p.author?.name}
                         className="w-10 h-10 rounded-full object-cover bg-zinc-950"
@@ -256,7 +260,7 @@ export default function CommunityFeedPanel({
                     onClick={() =>
                       onPreviewImage?.({
                         url: p.image.url,
-                        title: `Publicación de ${p.author?.name || "Comunidad"}`,
+                        title: `Publicación de ${p.author?.name || "Comunidad CG"}`,
                       })
                     }
                     className="relative block w-full rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 cursor-pointer group"
@@ -278,8 +282,8 @@ export default function CommunityFeedPanel({
                     onClick={() => handleClap(p._id)}
                     className={`inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-2xl border transition cursor-pointer ${
                       yaApoye
-                        ? "bg-gradient-to-r from-sky-500/20 to-cyan-500/20 border-sky-400 text-sky-300"
-                        : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-sky-400/50 hover:text-sky-300"
+                        ? "bg-lime-400/20 border-lime-400 text-lime-300"
+                        : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-lime-400/50 hover:text-lime-300"
                     }`}
                   >
                     <ThumbsUp

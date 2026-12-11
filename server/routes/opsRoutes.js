@@ -1,6 +1,7 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const multer = require("multer");
+const XLSX = require("xlsx");
 const User = require("../models/User");
 const Product = require("../models/Product");
 const Transaction = require("../models/Transaction");
@@ -10,13 +11,15 @@ const Challenge = require("../models/Challenge");
 const Feedback = require("../models/Feedback");
 const SiteConfig = require("../models/SiteConfig");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
-const { subirImagenCloudinary } = require("../config/cloudinary");
+const { cloudinary, subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
+
+const normalizarDni = (valor) => String(valor || "").replace(/\D/g, "");
 
 const sumarPuntosGlobales = (userDoc, pts) => {
   if (!userDoc.points) {
@@ -38,7 +41,7 @@ const sumarPuntosGlobales = (userDoc, pts) => {
 const obtenerReglasPuntos = async () => {
   const config = await SiteConfig.findOne({ key: "main" }).lean();
   return {
-    onTimeRenewal: config?.pointsConfig?.onTimeRenewal ?? 100,
+    annualRankingStarted: Boolean(config?.annualRankingStarted),
     googleReview: config?.pointsConfig?.googleReview ?? 50,
     igStory: config?.pointsConfig?.igStory ?? 10,
     classBooking: config?.pointsConfig?.classBooking ?? 15,
@@ -46,8 +49,280 @@ const obtenerReglasPuntos = async () => {
   };
 };
 
+// Guarda copia de seguridad completa de los puntos de todos los socios antes de resetear
+const guardarRespaldoRanking = async (reason, triggeredByName) => {
+  const socios = await User.find({ role: "client", isDeleted: { $ne: true } })
+    .select("name dni points")
+    .sort({ "points.annual": -1, "points.total": -1, name: 1 })
+    .lean();
+
+  const entries = socios.map((s) => ({
+    userId: s._id,
+    name: s.name || "Socio",
+    dni: s.dni || "",
+    weekly: s.points?.weekly || 0,
+    monthly: s.points?.monthly || 0,
+    annual: s.points?.annual || 0,
+    redeemable: s.points?.redeemable || 0,
+    total: s.points?.total || 0,
+  }));
+
+  await SiteConfig.findOneAndUpdate(
+    { key: "main" },
+    {
+      $push: {
+        rankingBackups: {
+          $each: [
+            {
+              createdAt: new Date(),
+              reason,
+              triggeredBy: triggeredByName || "Administración",
+              entries,
+            },
+          ],
+          $slice: -20,
+        },
+      },
+    },
+    { upsert: true },
+  );
+};
+
+// Calcula tabla de posiciones de un desafío exclusivamente desde su fecha de creación hasta su cierre
+const calcularRankingDesafio = async (challengeDoc) => {
+  const inicio = new Date(challengeDoc.createdAt);
+  const fin = new Date(challengeDoc.endDate);
+
+  const resultados = await Transaction.aggregate([
+    {
+      $match: {
+        createdAt: { $gte: inicio, $lte: fin },
+        pointsDelta: { $gt: 0 },
+      },
+    },
+    {
+      $group: {
+        _id: "$client",
+        challengePoints: { $sum: "$pointsDelta" },
+      },
+    },
+    { $sort: { challengePoints: -1 } },
+    { $limit: 50 },
+  ]);
+
+  if (resultados.length === 0) return [];
+
+  const userIds = resultados.map((r) => r._id);
+  const socios = await User.find({
+    _id: { $in: userIds },
+    role: "client",
+    isDeleted: { $ne: true },
+  })
+    .select("name avatar")
+    .lean();
+
+  const mapaSocios = new Map(socios.map((s) => [String(s._id), s]));
+
+  return resultados
+    .map((r) => {
+      const socio = mapaSocios.get(String(r._id));
+      if (!socio) return null;
+      return {
+        _id: socio._id,
+        name: socio.name,
+        avatar: socio.avatar,
+        points: r.challengePoints,
+      };
+    })
+    .filter(Boolean);
+};
+
 // =========================================================
-// 1. GESTIÓN DE PERSONAL, TURNOS (LUN-SÁB) Y PERMISOS
+// 0. INICIO Y REINICIO DEL RANKING ANUAL (CON CONTRASEÑA Y RESPALDO)
+// =========================================================
+router.post(
+  "/ranking/start",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const { password } = req.body;
+      if (!password || !String(password).trim()) {
+        return res.status(400).json({
+          error: "Ingresá tu contraseña de Administración para confirmar.",
+        });
+      }
+
+      const adminUser = await User.findById(req.user._id);
+      const claveValida = await bcrypt.compare(
+        String(password),
+        adminUser.password,
+      );
+      if (!claveValida) {
+        return res.status(401).json({
+          error: "Contraseña incorrecta. No se realizaron cambios.",
+        });
+      }
+
+      await guardarRespaldoRanking(
+        "Inicio Oficial Tabla Anual (Reset a 0)",
+        adminUser.name,
+      );
+
+      await User.updateMany(
+        { role: "client", isDeleted: { $ne: true } },
+        {
+          $set: {
+            "points.weekly": 0,
+            "points.monthly": 0,
+            "points.annual": 0,
+            "points.redeemable": 0,
+            "points.total": 0,
+            "promoTracking.googleReviewClaimed": false,
+            "promoTracking.igStoryDates": [],
+          },
+        },
+      );
+
+      const ahora = new Date();
+      const config = await SiteConfig.findOneAndUpdate(
+        { key: "main" },
+        {
+          $set: {
+            annualRankingStarted: true,
+            annualRankingStartedAt: ahora,
+          },
+        },
+        { new: true, upsert: true },
+      );
+
+      res.json({
+        ok: true,
+        annualRankingStarted: true,
+        annualRankingStartedAt: config.annualRankingStartedAt,
+      });
+    } catch (error) {
+      res.status(500).json({ error: "No se pudo iniciar el Ranking Anual." });
+    }
+  },
+);
+
+router.post(
+  "/ranking/reset",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const { password } = req.body;
+      if (!password || !String(password).trim()) {
+        return res.status(400).json({
+          error: "Ingresá tu contraseña de Administración para confirmar.",
+        });
+      }
+
+      const adminUser = await User.findById(req.user._id);
+      const claveValida = await bcrypt.compare(
+        String(password),
+        adminUser.password,
+      );
+      if (!claveValida) {
+        return res.status(401).json({
+          error: "Contraseña incorrecta. No se borraron los puntos.",
+        });
+      }
+
+      await guardarRespaldoRanking(
+        "Reinicio / Pausa Tabla Anual a 0",
+        adminUser.name,
+      );
+
+      await User.updateMany(
+        { role: "client", isDeleted: { $ne: true } },
+        {
+          $set: {
+            "points.weekly": 0,
+            "points.monthly": 0,
+            "points.annual": 0,
+            "points.redeemable": 0,
+            "points.total": 0,
+            "promoTracking.googleReviewClaimed": false,
+            "promoTracking.igStoryDates": [],
+          },
+        },
+      );
+
+      await SiteConfig.findOneAndUpdate(
+        { key: "main" },
+        {
+          $set: {
+            annualRankingStarted: false,
+            annualRankingStartedAt: null,
+          },
+        },
+        { new: true, upsert: true },
+      );
+
+      res.json({ ok: true, annualRankingStarted: false });
+    } catch (error) {
+      res.status(500).json({ error: "No se pudo reiniciar el Ranking Anual." });
+    }
+  },
+);
+
+// Restauración de respaldo de ranking desde SuperAdmin
+router.post(
+  "/super/ranking-backups/:backupId/restore",
+  protect,
+  authorizeRoles("superadmin"),
+  async (req, res) => {
+    try {
+      const config = await SiteConfig.findOne({ key: "main" });
+      if (!config) {
+        return res.status(404).json({ error: "Configuración no encontrada." });
+      }
+
+      const backup = (config.rankingBackups || []).id(req.params.backupId);
+      if (!backup) {
+        return res.status(404).json({ error: "Respaldo no encontrado." });
+      }
+
+      const ops = (backup.entries || []).map((entry) => ({
+        updateOne: {
+          filter: { _id: entry.userId, role: "client" },
+          update: {
+            $set: {
+              "points.weekly": entry.weekly || 0,
+              "points.monthly": entry.monthly || 0,
+              "points.annual": entry.annual || 0,
+              "points.redeemable": entry.redeemable || 0,
+              "points.total": entry.total || 0,
+            },
+          },
+        },
+      }));
+
+      if (ops.length > 0) {
+        await User.bulkWrite(ops);
+      }
+
+      config.annualRankingStarted = true;
+      if (!config.annualRankingStartedAt) {
+        config.annualRankingStartedAt = new Date();
+      }
+      await config.save();
+
+      res.json({ ok: true, restoredCount: ops.length });
+    } catch (error) {
+      console.error("Error restaurando respaldo:", error);
+      res
+        .status(500)
+        .json({ error: "No se pudo restaurar el respaldo del ranking." });
+    }
+  },
+);
+
+// =========================================================
+// 1. GESTIÓN DE PERSONAL, TURNOS Y PERMISOS GRANULARES
 // =========================================================
 router.post(
   "/staff",
@@ -89,6 +364,8 @@ router.post(
         permissions: {
           canCreateRoutines: Boolean(permissions?.canCreateRoutines),
           canGivePoints: Boolean(permissions?.canGivePoints),
+          canManageStock: Boolean(permissions?.canManageStock),
+          canRegisterClients: Boolean(permissions?.canRegisterClients),
         },
         workSchedule: {
           days: Array.isArray(workSchedule?.days)
@@ -98,7 +375,6 @@ router.post(
           endTime: workSchedule?.endTime || "23:59",
           shiftLabel: workSchedule?.shiftLabel || "",
         },
-        membership: { status: "active", plan: "Staff CG" },
       });
 
       res.status(201).json({ ok: true, user: nuevo });
@@ -122,12 +398,26 @@ router.put(
       if (role !== undefined) update.role = role;
       if (positionTitle !== undefined) update.positionTitle = positionTitle;
       if (permissions !== undefined) {
-        update["permissions.canCreateRoutines"] = Boolean(
-          permissions.canCreateRoutines,
-        );
-        update["permissions.canGivePoints"] = Boolean(
-          permissions.canGivePoints,
-        );
+        if (permissions.canCreateRoutines !== undefined) {
+          update["permissions.canCreateRoutines"] = Boolean(
+            permissions.canCreateRoutines,
+          );
+        }
+        if (permissions.canGivePoints !== undefined) {
+          update["permissions.canGivePoints"] = Boolean(
+            permissions.canGivePoints,
+          );
+        }
+        if (permissions.canManageStock !== undefined) {
+          update["permissions.canManageStock"] = Boolean(
+            permissions.canManageStock,
+          );
+        }
+        if (permissions.canRegisterClients !== undefined) {
+          update["permissions.canRegisterClients"] = Boolean(
+            permissions.canRegisterClients,
+          );
+        }
       }
       if (workSchedule !== undefined) {
         if (Array.isArray(workSchedule.days)) {
@@ -176,69 +466,369 @@ router.delete(
 );
 
 // =========================================================
-// 2. CLIENTES: APROBACIÓN, CALCULADORA DE CUOTAS CON DESCUENTO, BONOS Y DNI
+// 2. GESTIÓN DE SOCIOS: ALTA, PERFIL, FOTO, RESGUARDO EXCEL Y BAJA SEGURA
 // =========================================================
+router.post("/clients", protect, async (req, res) => {
+  try {
+    const puedeCrearSocio =
+      ["admin", "superadmin"].includes(req.user.role) ||
+      req.user.permissions?.canRegisterClients === true;
+
+    if (!puedeCrearSocio) {
+      return res.status(403).json({
+        error: "No tenés permiso habilitado para dar de alta socios.",
+      });
+    }
+
+    const name = String(req.body.name || "").trim();
+    const dniLimpio = normalizarDni(req.body.dni);
+    const phone = String(req.body.phone || "").trim();
+    const emailRaw = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+    const rawPassword = String(req.body.password || "").trim();
+
+    if (!name || name.length < 3) {
+      return res
+        .status(400)
+        .json({ error: "Ingresá el nombre y apellido completo del socio." });
+    }
+    if (!dniLimpio || dniLimpio.length < 6) {
+      return res
+        .status(400)
+        .json({ error: "Ingresá un DNI válido para el ingreso del socio." });
+    }
+
+    const existeDni = await User.findOne({
+      dni: dniLimpio,
+      isDeleted: { $ne: true },
+    });
+    if (existeDni) {
+      return res
+        .status(400)
+        .json({ error: "Ya existe un socio registrado con ese DNI." });
+    }
+
+    if (emailRaw) {
+      const existeEmail = await User.findOne({
+        email: emailRaw,
+        isDeleted: { $ne: true },
+      });
+      if (existeEmail) {
+        return res
+          .status(400)
+          .json({ error: "Ese correo electrónico ya está registrado." });
+      }
+    }
+
+    const claveInicial = rawPassword.length >= 4 ? rawPassword : dniLimpio;
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(claveInicial, salt);
+
+    const nuevoSocio = await User.create({
+      name,
+      dni: dniLimpio,
+      phone,
+      email: emailRaw || undefined,
+      password: passwordHash,
+      role: "client",
+      approvalStatus: "approved",
+      acceptedTermsAt: new Date(),
+      points: {
+        weekly: 0,
+        monthly: 0,
+        annual: 0,
+        redeemable: 0,
+        total: 0,
+      },
+    });
+
+    const socioSafe = nuevoSocio.toObject();
+    delete socioSafe.password;
+
+    res.status(201).json({ ok: true, client: socioSafe });
+  } catch (error) {
+    console.error("Error creando socio:", error);
+    res.status(500).json({ error: "No se pudo dar de alta al socio." });
+  }
+});
+
+router.put("/clients/:id", protect, async (req, res) => {
+  try {
+    const esMismoSocio = String(req.user._id) === String(req.params.id);
+    const esStaffAutorizado =
+      ["admin", "superadmin"].includes(req.user.role) ||
+      req.user.permissions?.canRegisterClients === true;
+
+    if (!esMismoSocio && !esStaffAutorizado) {
+      return res
+        .status(403)
+        .json({ error: "Sin permiso para editar este perfil." });
+    }
+
+    const client = await User.findById(req.params.id);
+    if (!client || client.role !== "client" || client.isDeleted) {
+      return res.status(404).json({ error: "Socio no encontrado." });
+    }
+
+    const { name, phone, email, dni } = req.body;
+
+    if (name !== undefined && String(name).trim().length >= 3) {
+      client.name = String(name).trim();
+    }
+    if (phone !== undefined) {
+      client.phone = String(phone).trim();
+    }
+    if (email !== undefined) {
+      const emailLimpio = String(email).trim().toLowerCase();
+      if (emailLimpio) {
+        const duplicado = await User.findOne({
+          email: emailLimpio,
+          _id: { $ne: client._id },
+          isDeleted: { $ne: true },
+        });
+        if (duplicado) {
+          return res.status(400).json({
+            error: "Ese correo electrónico ya pertenece a otro usuario.",
+          });
+        }
+        client.email = emailLimpio;
+      } else {
+        client.email = undefined;
+      }
+    }
+    if (dni !== undefined && esStaffAutorizado) {
+      const dniLimpio = normalizarDni(dni);
+      if (dniLimpio.length >= 6) {
+        const dupDni = await User.findOne({
+          dni: dniLimpio,
+          _id: { $ne: client._id },
+          isDeleted: { $ne: true },
+        });
+        if (dupDni) {
+          return res
+            .status(400)
+            .json({ error: "Ese DNI ya pertenece a otro socio." });
+        }
+        client.dni = dniLimpio;
+      }
+    }
+
+    await client.save();
+    const poblado = await User.findById(client._id)
+      .select("-password")
+      .populate("assignedTrainer", "name positionTitle avatar");
+
+    res.json({ ok: true, client: poblado });
+  } catch (error) {
+    console.error("Error actualizando perfil de socio:", error);
+    res.status(500).json({ error: "No se pudo actualizar el perfil." });
+  }
+});
+
+// Subir o cambiar foto de perfil de un socio
 router.post(
-  "/clients/:id/approve",
+  "/clients/:id/avatar",
   protect,
-  authorizeRoles("admin", "superadmin", "employee"),
+  upload.single("imagen"),
+  async (req, res) => {
+    try {
+      const esMismoSocio = String(req.user._id) === String(req.params.id);
+      const esStaffAutorizado = ["admin", "superadmin", "employee"].includes(
+        req.user.role,
+      );
+
+      if (!esMismoSocio && !esStaffAutorizado) {
+        return res
+          .status(403)
+          .json({ error: "Sin permiso para cambiar esta foto." });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({ error: "Seleccioná una imagen." });
+      }
+
+      const client = await User.findById(req.params.id);
+      if (!client || client.isDeleted) {
+        return res.status(404).json({ error: "Usuario no encontrado." });
+      }
+
+      if (client.avatar?.public_id) {
+        await cloudinary.uploader
+          .destroy(client.avatar.public_id)
+          .catch(() => {});
+      }
+
+      const subida = await subirImagenCloudinary(req.file.buffer, "avatars");
+      client.avatar = {
+        url: subida.secure_url,
+        public_id: subida.public_id,
+      };
+      await client.save();
+
+      const poblado = await User.findById(client._id)
+        .select("-password")
+        .populate("assignedTrainer", "name positionTitle avatar");
+
+      res.json({ ok: true, client: poblado });
+    } catch (error) {
+      console.error("Error subiendo avatar:", error);
+      res
+        .status(500)
+        .json({ error: "No se pudo actualizar la foto de perfil." });
+    }
+  },
+);
+
+// Eliminar perfil de socio guardando respaldo histórico permanente para Excel
+router.delete(
+  "/clients/:id",
+  protect,
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const client = await User.findById(req.params.id);
       if (!client || client.role !== "client") {
-        return res
-          .status(404)
-          .json({ error: "Solicitud de socio no encontrada." });
+        return res.status(404).json({ error: "Socio no encontrado." });
       }
 
-      client.approvalStatus = "approved";
-
-      if (req.body.activateMembership) {
-        const hoy = new Date();
-        const vencimiento = new Date(hoy.getTime() + 30 * 24 * 60 * 60 * 1000);
-        const monto = Number(req.body.amountARS) || 45000;
-        const reglas = await obtenerReglasPuntos();
-        const ptsAlta = reglas.onTimeRenewal;
-
-        client.membership = {
-          status: "active",
-          plan: "Pase Libre Mensual",
-          planPrice: monto,
-          paidAmount: monto,
-          balanceDue: 0,
-          creditBalance: 0,
-          dueDate: vencimiento,
-          graceClassesUsed: 0,
-        };
-        sumarPuntosGlobales(client, ptsAlta);
-        client.renewalHistory.push({
-          paidAt: hoy,
-          year: hoy.getFullYear(),
-          month: hoy.getMonth() + 1,
-          plan: "Pase Libre Mensual",
-          amount: monto,
-          onTime: true,
-          pointsAwarded: ptsAlta,
-        });
-
-        await Transaction.create({
-          type: "membership",
-          client: client._id,
-          staff: req.user._id,
-          description: `Alta de Socio + Cuota Mensual (+${ptsAlta} pts)`,
-          amountARS: monto,
-          pointsDelta: ptsAlta,
-          onTimeBonus: true,
-        });
-      }
-
+      client.isDeleted = true;
+      client.backupDni = client.dni || client.backupDni || "";
+      client.backupEmail = client.email || client.backupEmail || "";
+      client.dni = undefined;
+      client.email = undefined;
+      client.deletedAt = new Date();
+      client.deletedBy = req.user.name || "Administración";
       await client.save();
-      res.json({ ok: true, client });
+
+      res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: "No se pudo aprobar la solicitud." });
+      console.error("Error eliminando socio con respaldo:", error);
+      res
+        .status(500)
+        .json({ error: "No se pudo dar de baja el perfil del socio." });
     }
   },
 );
+
+// Exportar base completa de socios (activos + dados de baja) en formato Excel (.xlsx)
+router.get(
+  "/clients/export-excel",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const todosLosSocios = await User.find({ role: "client" })
+        .populate("assignedTrainer", "name")
+        .sort({ isDeleted: 1, name: 1 })
+        .lean();
+
+      const filas = todosLosSocios.map((s) => {
+        const estadoLabel = s.isDeleted
+          ? "Eliminado / Dado de baja"
+          : s.approvalStatus === "pending"
+            ? "Pendiente de aprobación"
+            : "Activo";
+
+        return {
+          "Nombre y Apellido": s.name || "",
+          DNI: s.dni || s.backupDni || "",
+          "Teléfono / WhatsApp": s.phone || "",
+          "Correo Electrónico": s.email || s.backupEmail || "",
+          Estado: estadoLabel,
+          "Profesor Asignado": s.assignedTrainer?.name || "Sin asignar",
+          "Puntos Anuales": s.points?.annual || 0,
+          "Puntos Canjeables": s.points?.redeemable || 0,
+          "Fecha de Alta": s.createdAt
+            ? new Date(s.createdAt).toLocaleDateString("es-AR")
+            : "",
+          "Fecha de Baja": s.deletedAt
+            ? new Date(s.deletedAt).toLocaleDateString("es-AR")
+            : "",
+        };
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(
+        filas.length > 0
+          ? filas
+          : [
+              {
+                "Nombre y Apellido": "Sin socios registrados aún",
+                DNI: "",
+                "Teléfono / WhatsApp": "",
+                "Correo Electrónico": "",
+                Estado: "",
+                "Profesor Asignado": "",
+                "Puntos Anuales": 0,
+                "Puntos Canjeables": 0,
+                "Fecha de Alta": "",
+                "Fecha de Baja": "",
+              },
+            ],
+      );
+
+      ws["!cols"] = [
+        { wch: 28 },
+        { wch: 14 },
+        { wch: 20 },
+        { wch: 30 },
+        { wch: 22 },
+        { wch: 22 },
+        { wch: 15 },
+        { wch: 18 },
+        { wch: 15 },
+        { wch: 15 },
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, "Respaldo Socios CG");
+      const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+
+      const fechaStr = new Date().toISOString().slice(0, 10);
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="Respaldo_Socios_CG_Center_Gym_${fechaStr}.xlsx"`,
+      );
+      res.send(buffer);
+    } catch (error) {
+      console.error("Error exportando Excel de socios:", error);
+      res
+        .status(500)
+        .json({ error: "No se pudo generar el archivo Excel de respaldo." });
+    }
+  },
+);
+
+router.post("/clients/:id/approve", protect, async (req, res) => {
+  try {
+    const puedeAprobar = ["admin", "superadmin", "employee"].includes(
+      req.user.role,
+    );
+    if (!puedeAprobar) {
+      return res
+        .status(403)
+        .json({ error: "Sin permiso para aprobar solicitudes." });
+    }
+
+    const client = await User.findById(req.params.id);
+    if (!client || client.role !== "client" || client.isDeleted) {
+      return res
+        .status(404)
+        .json({ error: "Solicitud de socio no encontrada." });
+    }
+
+    client.approvalStatus = "approved";
+    await client.save();
+
+    res.json({ ok: true, client });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo aprobar la solicitud." });
+  }
+});
 
 router.delete(
   "/clients/:id/reject",
@@ -264,146 +854,6 @@ router.delete(
   },
 );
 
-// Cobro inteligente: exacto, parcial, excedente o con descuento % por premio/promo
-router.post("/clients/:id/renew", protect, async (req, res) => {
-  try {
-    const puedeCobrar =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canGivePoints === true;
-    if (!puedeCobrar) {
-      return res
-        .status(403)
-        .json({ error: "No tenés permiso para registrar cobros de cuotas." });
-    }
-
-    const { plan, planPrice, amountARS, discountPercent } = req.body;
-    const client = await User.findById(req.params.id);
-    if (!client) {
-      return res.status(404).json({ error: "Cliente no encontrado." });
-    }
-
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-
-    const vencimientoActual = client.membership?.dueDate
-      ? new Date(client.membership.dueDate)
-      : hoy;
-    vencimientoActual.setHours(0, 0, 0, 0);
-
-    const nombrePlan = plan || client.membership?.plan || "Pase Libre Mensual";
-    const precioBase =
-      Number(planPrice) || client.membership?.planPrice || 45000;
-    const deudaPrevia = client.membership?.balanceDue || 0;
-    const saldoFavorPrevio = client.membership?.creditBalance || 0;
-
-    const totalACubrir = deudaPrevia > 0 ? deudaPrevia : precioBase;
-
-    // Aplicar porcentaje de descuento (0 a 100%)
-    const descuentoPct = Math.min(
-      100,
-      Math.max(0, Number(discountPercent) || 0),
-    );
-    const montoDescuento = Math.round((totalACubrir * descuentoPct) / 100);
-    const totalConDescuento = Math.max(0, totalACubrir - montoDescuento);
-
-    const netoRequerido = Math.max(0, totalConDescuento - saldoFavorPrevio);
-    const pagoActual =
-      amountARS !== undefined && amountARS !== ""
-        ? Number(amountARS)
-        : netoRequerido;
-
-    let nuevoSaldoPendiente = 0;
-    let nuevoSaldoFavor = 0;
-    let esParcial = false;
-
-    if (pagoActual < netoRequerido) {
-      nuevoSaldoPendiente = netoRequerido - pagoActual;
-      esParcial = true;
-    } else if (pagoActual > netoRequerido) {
-      nuevoSaldoFavor = pagoActual - netoRequerido;
-    }
-
-    const reglas = await obtenerReglasPuntos();
-    const ptsCuotaAlDia = reglas.onTimeRenewal;
-    const pagoATiempo = hoy.getTime() <= vencimientoActual.getTime();
-    const puntosGanados = !esParcial && pagoATiempo ? ptsCuotaAlDia : 0;
-
-    let nuevoVencimiento = client.membership?.dueDate || hoy;
-    if (deudaPrevia === 0) {
-      const baseNuevaFecha = pagoATiempo ? vencimientoActual : hoy;
-      nuevoVencimiento = new Date(
-        baseNuevaFecha.getTime() + 30 * 24 * 60 * 60 * 1000,
-      );
-    }
-
-    client.membership = {
-      status: "active",
-      plan: nombrePlan,
-      planPrice: precioBase,
-      paidAmount:
-        (deudaPrevia > 0 ? client.membership?.paidAmount || 0 : 0) + pagoActual,
-      balanceDue: nuevoSaldoPendiente,
-      creditBalance: nuevoSaldoFavor,
-      dueDate: nuevoVencimiento,
-      graceClassesUsed: 0,
-    };
-
-    if (puntosGanados > 0) {
-      sumarPuntosGlobales(client, puntosGanados);
-    }
-
-    client.renewalHistory.push({
-      paidAt: new Date(),
-      year: new Date().getFullYear(),
-      month: new Date().getMonth() + 1,
-      plan: nombrePlan,
-      amount: pagoActual,
-      isPartial: esParcial,
-      onTime: pagoATiempo,
-      pointsAwarded: puntosGanados,
-    });
-
-    await client.save();
-
-    const tagDescuento = descuentoPct > 0 ? ` · Desc. ${descuentoPct}%` : "";
-    let detalleTx = `${nombrePlan}${tagDescuento} · Pago $${pagoActual.toLocaleString("es-AR")}`;
-    if (esParcial) {
-      detalleTx += ` (Parcial · Resta $${nuevoSaldoPendiente.toLocaleString("es-AR")})`;
-    } else if (nuevoSaldoFavor > 0) {
-      detalleTx += ` (Al día · Saldo a favor $${nuevoSaldoFavor.toLocaleString("es-AR")})`;
-    } else {
-      detalleTx += pagoATiempo
-        ? ` (Total al día · +${ptsCuotaAlDia} pts)`
-        : " (Total regularizado · 0 pts)";
-    }
-
-    await Transaction.create({
-      type: "membership",
-      client: client._id,
-      staff: req.user._id,
-      description: detalleTx,
-      amountARS: pagoActual,
-      pointsDelta: puntosGanados,
-      onTimeBonus: pagoATiempo && !esParcial,
-    });
-
-    res.json({
-      ok: true,
-      onTime: pagoATiempo,
-      isPartial: esParcial,
-      discountPercent: descuentoPct,
-      balanceDue: nuevoSaldoPendiente,
-      creditBalance: nuevoSaldoFavor,
-      pointsAwarded: puntosGanados,
-      client,
-    });
-  } catch (error) {
-    console.error("Error renovando cuota:", error);
-    res.status(500).json({ error: "Error al registrar el pago de cuota." });
-  }
-});
-
-// Bonificaciones verificadas en mostrador (Historia IG / Reseña Google con reglas configurables)
 router.post("/clients/:id/promo", protect, async (req, res) => {
   try {
     const puedeOperar =
@@ -415,9 +865,17 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
         .json({ error: "No tenés permiso para otorgar puntos." });
     }
 
+    const reglas = await obtenerReglasPuntos();
+    if (!reglas.annualRankingStarted) {
+      return res.status(400).json({
+        error:
+          "El Ranking Anual aún no inició. Administración debe dar el OK para comenzar a sumar puntos.",
+      });
+    }
+
     const { promoType } = req.body;
     const client = await User.findById(req.params.id);
-    if (!client) {
+    if (!client || client.isDeleted) {
       return res.status(404).json({ error: "Socio no encontrado." });
     }
 
@@ -425,7 +883,6 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
       client.promoTracking = { googleReviewClaimed: false, igStoryDates: [] };
     }
 
-    const reglas = await obtenerReglasPuntos();
     const hoyStr = new Date().toISOString().slice(0, 10);
     let pts = 0;
     let desc = "";
@@ -456,7 +913,7 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
     await client.save();
 
     await Transaction.create({
-      type: "product_sale",
+      type: "promo_bonus",
       client: client._id,
       staff: req.user._id,
       description: desc,
@@ -470,30 +927,6 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
   }
 });
 
-router.post("/clients/:id/grace-class", protect, async (req, res) => {
-  try {
-    const client = await User.findById(req.params.id);
-    if (!client) {
-      return res.status(404).json({ error: "Cliente no encontrado." });
-    }
-
-    const actuales = client.membership?.graceClassesUsed || 0;
-    client.membership.graceClassesUsed = actuales + 1;
-    client.membership.status = "due";
-    await client.save();
-
-    res.json({
-      ok: true,
-      graceClassesUsed: client.membership.graceClassesUsed,
-      client,
-    });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ error: "No se pudo registrar la clase en tolerancia." });
-  }
-});
-
 router.post(
   "/clients/:id/reset-password-dni",
   protect,
@@ -501,7 +934,7 @@ router.post(
   async (req, res) => {
     try {
       const client = await User.findById(req.params.id);
-      if (!client || !client.dni) {
+      if (!client || !client.dni || client.isDeleted) {
         return res
           .status(404)
           .json({ error: "Socio sin DNI registrado para blanquear." });
@@ -517,11 +950,12 @@ router.post(
 );
 
 // =========================================================
-// 3. PRODUCTOS, REGLAS DE PUNTOS, VENTAS, CANJES Y RESUMEN FINANCIERO
+// 3. PRODUCTOS, CONTROL DE STOCK, REGLAS DE PUNTOS, VENTAS Y CANJES
 // =========================================================
 router.get("/products", protect, async (req, res) => {
   try {
     const products = await Product.find({ isActive: { $ne: false } }).sort({
+      category: 1,
       name: 1,
     });
     res.json({ ok: true, products });
@@ -530,103 +964,131 @@ router.get("/products", protect, async (req, res) => {
   }
 });
 
-router.post(
-  "/products",
-  protect,
-  authorizeRoles("admin", "superadmin"),
-  async (req, res) => {
-    try {
-      const { name, price, pointsAwarded, isRedeemable, redeemCostPoints } =
-        req.body;
-      if (!name || price === undefined) {
-        return res
-          .status(400)
-          .json({ error: "Nombre y precio son obligatorios." });
-      }
-      const product = await Product.create({
-        name: name.trim(),
-        price: Number(price),
-        pointsAwarded: Number(pointsAwarded) || 0,
-        isRedeemable: Boolean(isRedeemable),
-        redeemCostPoints: Number(redeemCostPoints) || 0,
-        isActive: true,
+router.post("/products", protect, async (req, res) => {
+  try {
+    const puedeStock =
+      ["admin", "superadmin"].includes(req.user.role) ||
+      req.user.permissions?.canManageStock === true;
+
+    if (!puedeStock) {
+      return res.status(403).json({
+        error: "No tenés permiso habilitado para cargar productos o stock.",
       });
-      res.status(201).json({ ok: true, product });
-    } catch (error) {
-      res.status(500).json({ error: "No se pudo crear el producto." });
     }
-  },
-);
 
-router.put(
-  "/products/:id",
-  protect,
-  authorizeRoles("admin", "superadmin"),
-  async (req, res) => {
-    try {
-      const productoActual = await Product.findById(req.params.id);
-      if (!productoActual) {
-        return res.status(404).json({ error: "Producto no encontrado." });
-      }
+    const {
+      name,
+      category,
+      stock,
+      price,
+      pointsAwarded,
+      isRedeemable,
+      redeemCostPoints,
+    } = req.body;
 
-      const hayDesafioActivo = await Challenge.countDocuments({
-        status: "active",
+    if (!name || price === undefined) {
+      return res
+        .status(400)
+        .json({ error: "Nombre y precio son obligatorios." });
+    }
+
+    const product = await Product.create({
+      name: name.trim(),
+      category: category || "suplementos",
+      stock: Math.max(0, Number(stock) || 0),
+      price: Number(price),
+      pointsAwarded: Number(pointsAwarded) || 0,
+      isRedeemable: Boolean(isRedeemable),
+      redeemCostPoints: Number(redeemCostPoints) || 0,
+      isActive: true,
+    });
+    res.status(201).json({ ok: true, product });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo crear el producto." });
+  }
+});
+
+router.put("/products/:id", protect, async (req, res) => {
+  try {
+    const puedeStock =
+      ["admin", "superadmin"].includes(req.user.role) ||
+      req.user.permissions?.canManageStock === true;
+
+    if (!puedeStock) {
+      return res.status(403).json({
+        error: "No tenés permiso habilitado para editar stock o productos.",
       });
-      const cambiaPuntosGanados =
-        req.body.pointsAwarded !== undefined &&
-        Number(req.body.pointsAwarded) !== Number(productoActual.pointsAwarded);
-      const cambiaCostoCanje =
-        req.body.redeemCostPoints !== undefined &&
-        Number(req.body.redeemCostPoints) !==
-          Number(productoActual.redeemCostPoints);
-
-      if (hayDesafioActivo > 0 && (cambiaPuntosGanados || cambiaCostoCanje)) {
-        return res.status(400).json({
-          error:
-            "Hay un desafío activo: no se pueden modificar los puntos de los productos hasta que finalice.",
-        });
-      }
-
-      const update = {};
-      if (req.body.name !== undefined) update.name = req.body.name.trim();
-      if (req.body.price !== undefined) update.price = Number(req.body.price);
-      if (req.body.pointsAwarded !== undefined) {
-        update.pointsAwarded = Number(req.body.pointsAwarded);
-      }
-      if (req.body.isRedeemable !== undefined) {
-        update.isRedeemable = Boolean(req.body.isRedeemable);
-      }
-      if (req.body.redeemCostPoints !== undefined) {
-        update.redeemCostPoints = Number(req.body.redeemCostPoints);
-      }
-
-      const updated = await Product.findByIdAndUpdate(
-        req.params.id,
-        { $set: update },
-        { new: true },
-      );
-      res.json({ ok: true, product: updated });
-    } catch (error) {
-      res.status(500).json({ error: "No se pudo actualizar el producto." });
     }
-  },
-);
 
-router.delete(
-  "/products/:id",
-  protect,
-  authorizeRoles("admin", "superadmin"),
-  async (req, res) => {
-    try {
-      await Product.findByIdAndUpdate(req.params.id, { isActive: false });
-      res.json({ ok: true });
-    } catch (error) {
-      res.status(500).json({ error: "No se pudo eliminar el producto." });
+    const productoActual = await Product.findById(req.params.id);
+    if (!productoActual) {
+      return res.status(404).json({ error: "Producto no encontrado." });
     }
-  },
-);
 
-// Consultar reglas de puntos actuales
+    const hayDesafioActivo = await Challenge.countDocuments({
+      status: "active",
+    });
+    const cambiaPuntosGanados =
+      req.body.pointsAwarded !== undefined &&
+      Number(req.body.pointsAwarded) !== Number(productoActual.pointsAwarded);
+    const cambiaCostoCanje =
+      req.body.redeemCostPoints !== undefined &&
+      Number(req.body.redeemCostPoints) !==
+        Number(productoActual.redeemCostPoints);
+
+    if (hayDesafioActivo > 0 && (cambiaPuntosGanados || cambiaCostoCanje)) {
+      return res.status(400).json({
+        error:
+          "Hay un desafío activo: no se pueden modificar los puntos de los productos hasta que finalice.",
+      });
+    }
+
+    const update = {};
+    if (req.body.name !== undefined) update.name = req.body.name.trim();
+    if (req.body.category !== undefined) update.category = req.body.category;
+    if (req.body.stock !== undefined)
+      update.stock = Math.max(0, Number(req.body.stock) || 0);
+    if (req.body.price !== undefined) update.price = Number(req.body.price);
+    if (req.body.pointsAwarded !== undefined) {
+      update.pointsAwarded = Number(req.body.pointsAwarded);
+    }
+    if (req.body.isRedeemable !== undefined) {
+      update.isRedeemable = Boolean(req.body.isRedeemable);
+    }
+    if (req.body.redeemCostPoints !== undefined) {
+      update.redeemCostPoints = Number(req.body.redeemCostPoints);
+    }
+
+    const updated = await Product.findByIdAndUpdate(
+      req.params.id,
+      { $set: update },
+      { new: true },
+    );
+    res.json({ ok: true, product: updated });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo actualizar el producto." });
+  }
+});
+
+router.delete("/products/:id", protect, async (req, res) => {
+  try {
+    const puedeStock =
+      ["admin", "superadmin"].includes(req.user.role) ||
+      req.user.permissions?.canManageStock === true;
+
+    if (!puedeStock) {
+      return res.status(403).json({
+        error: "No tenés permiso habilitado para eliminar productos.",
+      });
+    }
+
+    await Product.findByIdAndUpdate(req.params.id, { isActive: false });
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo eliminar el producto." });
+  }
+});
+
 router.get("/points-config", protect, async (req, res) => {
   try {
     const [pointsConfig, activeCount] = await Promise.all([
@@ -645,7 +1107,6 @@ router.get("/points-config", protect, async (req, res) => {
   }
 });
 
-// Modificar reglas de puntos (bloqueado si hay un desafío activo)
 router.put(
   "/points-config",
   protect,
@@ -664,7 +1125,6 @@ router.put(
 
       const actuales = await obtenerReglasPuntos();
       const campos = [
-        "onTimeRenewal",
         "googleReview",
         "igStory",
         "classBooking",
@@ -712,13 +1172,16 @@ router.post("/transactions", protect, async (req, res) => {
       });
     }
 
-    const { clientId, productId, mode } = req.body;
-    const [client, product] = await Promise.all([
+    const { clientId, productId, mode, quantity } = req.body;
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+
+    const [client, product, reglas] = await Promise.all([
       User.findById(clientId),
       Product.findById(productId),
+      obtenerReglasPuntos(),
     ]);
 
-    if (!client || !product) {
+    if (!client || client.isDeleted || !product) {
       return res
         .status(404)
         .json({ error: "Cliente o producto no encontrado." });
@@ -730,8 +1193,14 @@ router.post("/transactions", protect, async (req, res) => {
           .status(400)
           .json({ error: "Este producto no está habilitado para canje." });
       }
+      if ((product.stock || 0) < 1) {
+        return res
+          .status(400)
+          .json({ error: "Sin stock disponible para canjear este premio." });
+      }
+
       const saldoCanjeable =
-        client.points?.redeemable ?? client.points?.monthly ?? 0;
+        client.points?.redeemable ?? client.points?.annual ?? 0;
       if (saldoCanjeable < product.redeemCostPoints) {
         return res.status(400).json({
           error: "El socio no tiene puntos canjeables suficientes.",
@@ -739,13 +1208,15 @@ router.post("/transactions", protect, async (req, res) => {
       }
 
       client.points.redeemable = saldoCanjeable - product.redeemCostPoints;
-      await client.save();
+      product.stock = Math.max(0, (product.stock || 0) - 1);
+      await Promise.all([client.save(), product.save()]);
 
       const tx = await Transaction.create({
         type: "point_redeem",
         client: client._id,
         staff: req.user._id,
         product: product._id,
+        quantity: 1,
         description: `Canje: ${product.name}`,
         amountARS: 0,
         pointsDelta: -product.redeemCostPoints,
@@ -754,17 +1225,34 @@ router.post("/transactions", protect, async (req, res) => {
       return res.status(201).json({ ok: true, transaction: tx });
     }
 
-    sumarPuntosGlobales(client, product.pointsAwarded);
-    await client.save();
+    if ((product.stock || 0) < qty) {
+      return res.status(400).json({
+        error: `Stock insuficiente para ${product.name} (disponible: ${product.stock || 0}).`,
+      });
+    }
+
+    const puntosGanados = reglas.annualRankingStarted
+      ? (product.pointsAwarded || 0) * qty
+      : 0;
+
+    product.stock = Math.max(0, (product.stock || 0) - qty);
+    if (puntosGanados > 0) {
+      sumarPuntosGlobales(client, puntosGanados);
+    }
+    await Promise.all([client.save(), product.save()]);
 
     const tx = await Transaction.create({
       type: "product_sale",
       client: client._id,
       staff: req.user._id,
       product: product._id,
-      description: `Compra: ${product.name}`,
-      amountARS: product.price,
-      pointsDelta: product.pointsAwarded,
+      quantity: qty,
+      description:
+        qty > 1
+          ? `Compra: ${qty}x ${product.name} (+${puntosGanados} pts)`
+          : `Compra: ${product.name} (+${puntosGanados} pts)`,
+      amountARS: (product.price || 0) * qty,
+      pointsDelta: puntosGanados,
     });
 
     res.status(201).json({ ok: true, transaction: tx });
@@ -773,83 +1261,101 @@ router.post("/transactions", protect, async (req, res) => {
   }
 });
 
+// Panel de Control de Stock y Ventas del Día
+const obtenerResumenStockYDia = async (req, res) => {
+  try {
+    const ahora = new Date();
+    const inicioHoy = new Date(
+      ahora.getFullYear(),
+      ahora.getMonth(),
+      ahora.getDate(),
+    );
+
+    const [productosActivos, ventasHoy] = await Promise.all([
+      Product.find({ isActive: { $ne: false } })
+        .sort({ stock: 1, name: 1 })
+        .lean(),
+      Transaction.find({
+        createdAt: { $gte: inicioHoy },
+      })
+        .populate("client", "name dni phone")
+        .populate("staff", "name")
+        .populate("product", "name category stock")
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    const totalProductos = productosActivos.length;
+    const totalUnidadesStock = productosActivos.reduce(
+      (acc, p) => acc + (p.stock || 0),
+      0,
+    );
+    const sinStock = productosActivos.filter((p) => (p.stock || 0) === 0);
+    const bajoStock = productosActivos.filter(
+      (p) => (p.stock || 0) > 0 && (p.stock || 0) <= 5,
+    );
+
+    const porCategoria = productosActivos.reduce((acc, p) => {
+      const cat = p.category || "suplementos";
+      if (!acc[cat]) {
+        acc[cat] = { productos: 0, unidades: 0 };
+      }
+      acc[cat].productos += 1;
+      acc[cat].unidades += p.stock || 0;
+      return acc;
+    }, {});
+
+    let unidadesVendidasHoy = 0;
+    let ventasCountHoy = 0;
+    let puntosOtorgadosHoy = 0;
+    let canjesCountHoy = 0;
+
+    ventasHoy.forEach((t) => {
+      if (t.type === "product_sale") {
+        unidadesVendidasHoy += t.quantity || 1;
+        ventasCountHoy += 1;
+        puntosOtorgadosHoy += t.pointsDelta || 0;
+      } else if (t.type === "promo_bonus") {
+        puntosOtorgadosHoy += t.pointsDelta || 0;
+      } else if (t.type === "point_redeem") {
+        canjesCountHoy += 1;
+      }
+    });
+
+    res.json({
+      ok: true,
+      stockSummary: {
+        totalProductos,
+        totalUnidadesStock,
+        sinStockCount: sinStock.length,
+        bajoStockCount: bajoStock.length,
+        porCategoria,
+        unidadesVendidasHoy,
+        ventasCountHoy,
+        puntosOtorgadosHoy,
+        canjesCountHoy,
+      },
+      recentTransactions: ventasHoy,
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: "Error al calcular el control de stock y ventas del día.",
+    });
+  }
+};
+
+router.get(
+  "/stock-summary",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  obtenerResumenStockYDia,
+);
+
 router.get(
   "/finance-summary",
   protect,
   authorizeRoles("admin", "superadmin"),
-  async (req, res) => {
-    try {
-      const ahora = new Date();
-      const inicioHoy = new Date(
-        ahora.getFullYear(),
-        ahora.getMonth(),
-        ahora.getDate(),
-      );
-      const inicioSemana = new Date(ahora);
-      inicioSemana.setDate(ahora.getDate() - 7);
-
-      const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
-      const inicioAnio = new Date(ahora.getFullYear(), 0, 1);
-
-      const txsAnio = await Transaction.find({
-        createdAt: { $gte: inicioAnio },
-      })
-        .populate("client", "name email")
-        .populate("staff", "name")
-        .populate("product", "name")
-        .sort({ createdAt: -1 });
-
-      const calcularTotales = (lista) => {
-        let cuotasARS = 0;
-        let productosARS = 0;
-        let cuotasCount = 0;
-        let productosCount = 0;
-        let canjesCount = 0;
-
-        lista.forEach((t) => {
-          if (t.type === "membership") {
-            cuotasARS += t.amountARS || 0;
-            cuotasCount += 1;
-          } else if (t.type === "product_sale") {
-            productosARS += t.amountARS || 0;
-            productosCount += 1;
-          } else if (t.type === "point_redeem") {
-            canjesCount += 1;
-          }
-        });
-
-        return {
-          cuotasARS,
-          productosARS,
-          totalARS: cuotasARS + productosARS,
-          cuotasCount,
-          productosCount,
-          canjesCount,
-        };
-      };
-
-      const hoy = calcularTotales(
-        txsAnio.filter((t) => t.createdAt >= inicioHoy),
-      );
-      const semana = calcularTotales(
-        txsAnio.filter((t) => t.createdAt >= inicioSemana),
-      );
-      const mes = calcularTotales(
-        txsAnio.filter((t) => t.createdAt >= inicioMes),
-      );
-      const anio = calcularTotales(txsAnio);
-
-      res.json({
-        ok: true,
-        summary: { hoy, semana, mes, anio },
-        recentTransactions: txsAnio.slice(0, 35),
-      });
-    } catch (error) {
-      res
-        .status(500)
-        .json({ error: "Error al calcular el historial financiero." });
-    }
-  },
+  obtenerResumenStockYDia,
 );
 
 // =========================================================
@@ -1009,13 +1515,21 @@ router.post("/staff-chat/:id/dismiss-popup", protect, async (req, res) => {
 });
 
 // =========================================================
-// 5. DESAFÍOS (SEMANAL, MENSUAL, ANUAL) E HISTORIAL DE GANADORES
+// 5. DESAFÍOS (PUNTOS CONTADOS DESDE EL INICIO DEL DESAFÍO HASTA SU CIERRE)
 // =========================================================
 router.get("/challenges", protect, async (req, res) => {
   try {
-    const activeChallenges = await Challenge.find({ status: "active" }).sort({
-      createdAt: -1,
-    });
+    const rawActive = await Challenge.find({ status: "active" })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const activeChallenges = await Promise.all(
+      rawActive.map(async (ch) => ({
+        ...ch,
+        leaderboard: await calcularRankingDesafio(ch),
+      })),
+    );
+
     const hasActiveChallenge = activeChallenges.length > 0;
 
     if (req.user.role === "client") {
@@ -1057,10 +1571,11 @@ router.post(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
-      const { title, description, period, prize, endDate } = req.body;
-      if (!title || !period || !prize || !endDate) {
+      const { title, description, period, prize, endDate, durationDays } =
+        req.body;
+      if (!title || !period || !prize || (!endDate && !durationDays)) {
         return res.status(400).json({
-          error: "Completá título, período, premio y fecha de cierre.",
+          error: "Completá título, período, premio y duración/fecha de cierre.",
         });
       }
 
@@ -1075,12 +1590,24 @@ router.post(
         });
       }
 
+      let fechaCierre;
+      if (durationDays) {
+        fechaCierre = new Date(
+          Date.now() + Number(durationDays) * 24 * 60 * 60 * 1000,
+        );
+      } else {
+        fechaCierre = new Date(`${endDate}T23:59:59`);
+        if (Number.isNaN(fechaCierre.getTime())) {
+          fechaCierre = new Date(endDate);
+        }
+      }
+
       const challenge = await Challenge.create({
-        title,
-        description: description || "",
+        title: title.trim(),
+        description: (description || "").trim(),
         period,
-        prize,
-        endDate: new Date(endDate),
+        prize: prize.trim(),
+        endDate: fechaCierre,
         status: "active",
       });
 
@@ -1104,13 +1631,9 @@ router.post(
           .json({ error: "Desafío no encontrado o ya finalizado." });
       }
 
-      const campoPuntos = `points.${challenge.period}`;
-      const lider = await User.findOne({ role: "client" }).sort({
-        [campoPuntos]: -1,
-        "points.total": -1,
-      });
-
-      const puntosGanador = lider ? lider.points?.[challenge.period] || 0 : 0;
+      const tablaDesafio = await calcularRankingDesafio(challenge);
+      const lider = tablaDesafio[0] || null;
+      const puntosGanador = lider ? lider.points : 0;
 
       challenge.status = "completed";
       challenge.winner = {
@@ -1127,12 +1650,10 @@ router.post(
           targetRole: "client",
           recipients: [lider._id],
           subject: `🏆 ¡Ganaste el desafío: ${challenge.title}!`,
-          body: `¡Felicitaciones ${lider.name}! Saliste #1 con ${puntosGanador} puntos y ganaste: ${challenge.prize}. Pasá por recepción a retirarlo.`,
+          body: `¡Felicitaciones ${lider.name}! Saliste #1 con ${puntosGanador} puntos sumados durante el desafío y ganaste: ${challenge.prize}. Pasá por recepción a retirarlo.`,
           allowReply: false,
         });
       }
-
-      await User.updateMany({ role: "client" }, { $set: { [campoPuntos]: 0 } });
 
       res.json({ ok: true, challenge });
     } catch (error) {
@@ -1218,7 +1739,7 @@ router.get(
   authorizeRoles("superadmin"),
   async (req, res) => {
     try {
-      const [allChats, allPosts] = await Promise.all([
+      const [allChats, allPosts, config] = await Promise.all([
         Message.find({ targetRole: "direct" })
           .populate("sender", "name role email")
           .populate("recipients", "name role email")
@@ -1228,8 +1749,14 @@ router.get(
           .populate("author", "name role email")
           .sort({ createdAt: -1 })
           .limit(150),
+        SiteConfig.findOne({ key: "main" }).lean(),
       ]);
-      res.json({ ok: true, allChats, allPosts });
+      res.json({
+        ok: true,
+        allChats,
+        allPosts,
+        rankingBackups: (config?.rankingBackups || []).slice().reverse(),
+      });
     } catch (error) {
       res.status(500).json({ error: "Error al cargar auditoría." });
     }

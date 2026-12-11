@@ -5,7 +5,7 @@ import {
   UserCheck,
   Calendar,
   Megaphone,
-  DollarSign,
+  Package,
   Trophy,
   ThumbsUp,
   Plus,
@@ -25,6 +25,15 @@ import {
   Sparkles,
   Lock,
   Unlock,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  UserPlus,
+  Phone,
+  Mail,
+  CheckCircle2,
+  FileSpreadsheet,
+  Dumbbell,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
@@ -40,62 +49,12 @@ const DIAS_SEMANA = [
   "Sábado",
 ];
 
-// Verifica si el socio está verdaderamente al día (fecha vigente >= hoy y sin deuda)
-export const esSocioAlDiaParaPuntos = (u) => {
-  const due = u.membership?.dueDate ? new Date(u.membership.dueDate) : null;
-  if (!due) return false;
-  const hoyInicio = new Date();
-  hoyInicio.setHours(0, 0, 0, 0);
-  const balanceDue = u.membership?.balanceDue || 0;
-  return due >= hoyInicio && balanceDue === 0;
-};
-
-export const clasificarEstadoCliente = (u) => {
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  const due = u.membership?.dueDate ? new Date(u.membership.dueDate) : null;
-  const balanceDue = u.membership?.balanceDue || 0;
-
-  if (balanceDue > 0) {
-    return {
-      estado: "parcial",
-      label: `Saldo pendiente: $${balanceDue.toLocaleString("es-AR")}`,
-      badge: "amber",
-    };
-  }
-
-  if (!due) {
-    return {
-      estado: "vencido",
-      label: "Vencido (Sin fecha)",
-      badge: "red",
-    };
-  }
-
-  const dueDia = new Date(due);
-  dueDia.setHours(0, 0, 0, 0);
-  const diffDias = Math.round((dueDia - hoy) / (1000 * 60 * 60 * 24));
-
-  if (diffDias < 0) {
-    const usadas = u.membership?.graceClassesUsed || 0;
-    return {
-      estado: "vencido",
-      label: `Vencido (${usadas}/3 tolerancia)`,
-      badge: "red",
-    };
-  }
-  if (diffDias === 0) {
-    return { estado: "vence_hoy", label: "Vence hoy", badge: "amber" };
-  }
-  if (diffDias <= 5) {
-    return {
-      estado: "por_vencer",
-      label: `Vence en ${diffDias} día${diffDias > 1 ? "s" : ""}`,
-      badge: "amber",
-    };
-  }
-  return { estado: "al_dia", label: "Al día", badge: "green" };
-};
+const CATEGORIAS_PROD = [
+  { id: "suplementos", label: "Suplementos" },
+  { id: "bebidas", label: "Bebidas / Cantina" },
+  { id: "ropa", label: "Ropa / Indumentaria" },
+  { id: "accesorios", label: "Accesorios" },
+];
 
 export default function AdminView({
   user,
@@ -112,29 +71,65 @@ export default function AdminView({
   onPreviewImage,
   notificar,
 }) {
-  const [tab, setTab] = useState("personal");
+  const [tab, setTab] = useState("clientes");
   const [menuMovil, setMenuMovil] = useState(false);
 
-  // Confirmaciones profesionales
   const [confirmState, setConfirmState] = useState(null);
 
-  // 1. Alta rápida de empleado
+  // Doble seguro con contraseña para Iniciar o Reiniciar a 0 el Ranking Anual
+  const [rankingSecurityModal, setRankingSecurityModal] = useState(null);
+  const [rankingAdminPassword, setRankingAdminPassword] = useState("");
+  const [rankingSecurityLoading, setRankingSecurityLoading] = useState(false);
+
+  // Modal blanquear clave de empleado
+  const [resetStaffModal, setResetStaffModal] = useState(null);
+  const [resetStaffPassword, setResetStaffPassword] = useState("");
+  const [resetStaffLoading, setResetStaffLoading] = useState(false);
+
+  // 1. Alta rápida de empleado con permisos y horarios
   const [newStaff, setNewStaff] = useState({
     name: "",
     email: "",
     password: "",
     role: "employee",
+    permissions: {
+      canGivePoints: true,
+      canCreateRoutines: false,
+      canManageStock: false,
+      canRegisterClients: true,
+    },
+    workSchedule: {
+      days: ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
+      startTime: "07:00",
+      endTime: "22:00",
+    },
   });
 
-  // 2. Filtros y buscador de clientes + ficha rápida de gestión, descuento y puntos
-  const [clientFilter, setClientFilter] = useState("todos");
+  // 2. Gestión de socios
   const [clientSearch, setClientSearch] = useState("");
-  const [cuotaBaseARS, setCuotaBaseARS] = useState(45000);
-  const [descuentoAdminPct, setDescuentoAdminPct] = useState("0");
   const [managedClientId, setManagedClientId] = useState("");
   const [selectedProdForClient, setSelectedProdForClient] = useState("");
+  const [prodQtyForClient, setProdQtyForClient] = useState(1);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
-  // 3. Nueva clase grupal y edición de clases existentes
+  const [newClientForm, setNewClientForm] = useState({
+    name: "",
+    dni: "",
+    phone: "",
+    email: "",
+    assignedTrainer: "",
+  });
+
+  const [editingClientId, setEditingClientId] = useState("");
+  const [editClientForm, setEditClientForm] = useState({
+    name: "",
+    dni: "",
+    phone: "",
+    email: "",
+    assignedTrainer: "",
+  });
+
+  // 3. Nueva clase grupal y edición
   const [newClass, setNewClass] = useState({
     title: "",
     dayOfWeek: "Lunes",
@@ -158,7 +153,7 @@ export default function AdminView({
     startDate: "",
   });
 
-  // 4. Nuevo cartel / evento público (ilimitados con fecha y hora)
+  // 4. Nuevo cartel / evento público
   const [newNotice, setNewNotice] = useState({
     type: "sky",
     badge: "",
@@ -169,9 +164,11 @@ export default function AdminView({
     eventTime: "",
   });
 
-  // 5. Productos (crear y editar) + Configuración global de puntos
+  // 5. Productos, Stock y Configuración global de puntos
   const [newProd, setNewProd] = useState({
     name: "",
+    category: "suplementos",
+    stock: "10",
     price: "",
     pointsAwarded: "10",
     isRedeemable: false,
@@ -180,6 +177,8 @@ export default function AdminView({
   const [editingProdId, setEditingProdId] = useState("");
   const [editProdForm, setEditProdForm] = useState({
     name: "",
+    category: "suplementos",
+    stock: "0",
     price: "",
     pointsAwarded: "0",
     isRedeemable: false,
@@ -214,54 +213,131 @@ export default function AdminView({
     }
   }, [siteConfig]);
 
+  const rankingAnualIniciado = Boolean(siteConfig?.annualRankingStarted);
   const activeChallenges = challengesData?.activeChallenges || [];
   const hayDesafioActivo = activeChallenges.length > 0;
 
-  // Totales de caja
+  // Estadísticas de Stock y Movimientos del Día
   const hoyStr = new Date().toDateString();
-  const hace7Dias = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const inicioMes = new Date(
-    new Date().getFullYear(),
-    new Date().getMonth(),
-    1,
+  const movimientosHoy = transactions.filter(
+    (t) => new Date(t.createdAt).toDateString() === hoyStr,
   );
-  const inicioAnio = new Date(new Date().getFullYear(), 0, 1);
-
-  const sumarCaja = (desdeFn, tipo = null) =>
-    transactions
-      .filter(
-        (t) =>
-          desdeFn(new Date(t.createdAt)) &&
-          (!tipo || t.type === tipo) &&
-          (t.amountARS || 0) > 0,
-      )
-      .reduce((acc, t) => acc + (t.amountARS || 0), 0);
-
-  const cajaDiaria = sumarCaja((d) => d.toDateString() === hoyStr);
-  const cajaDiariaCuotas = sumarCaja(
-    (d) => d.toDateString() === hoyStr,
-    "membership",
+  const unidadesVendidasHoy = movimientosHoy
+    .filter((t) => t.type === "product_sale")
+    .reduce((acc, t) => acc + (t.quantity || 1), 0);
+  const puntosOtorgadosHoy = movimientosHoy
+    .filter((t) => (t.pointsDelta || 0) > 0)
+    .reduce((acc, t) => acc + (t.pointsDelta || 0), 0);
+  const canjesHoy = movimientosHoy.filter(
+    (t) => t.type === "point_redeem",
+  ).length;
+  const totalUnidadesStock = products.reduce(
+    (acc, p) => acc + (p.stock || 0),
+    0,
   );
-  const cajaDiariaProd = sumarCaja(
-    (d) => d.toDateString() === hoyStr,
-    "product_sale",
-  );
-  const cajaSemanal = sumarCaja((d) => d >= hace7Dias);
-  const cajaMensual = sumarCaja((d) => d >= inicioMes);
-  const cajaAnual = sumarCaja((d) => d >= inicioAnio);
+  const productosBajoStock = products.filter((p) => (p.stock || 0) <= 5);
 
   // =========================================================
-  // HANDLERS
+  // HANDLERS DOBLE SEGURO RANKING ANUAL
+  // =========================================================
+  const abrirSeguroRanking = (modo) => {
+    setRankingAdminPassword("");
+    setRankingSecurityModal(modo);
+  };
+
+  const ejecutarCambioRanking = async (e) => {
+    e.preventDefault();
+    if (!rankingSecurityModal || !rankingAdminPassword.trim()) return;
+    setRankingSecurityLoading(true);
+    try {
+      const endpoint =
+        rankingSecurityModal === "start"
+          ? "/ops/ranking/start"
+          : "/ops/ranking/reset";
+
+      await api.post(endpoint, { password: rankingAdminPassword });
+      setRankingSecurityModal(null);
+      setRankingAdminPassword("");
+      notificar(
+        rankingSecurityModal === "start"
+          ? "¡Tabla Anual iniciada desde 0! Ya podés sumar puntos."
+          : "Tabla Anual pausada y reiniciada a 0 (respaldo guardado).",
+      );
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error ||
+          "Contraseña incorrecta o error al actualizar el ranking.",
+      );
+    } finally {
+      setRankingSecurityLoading(false);
+    }
+  };
+
+  // =========================================================
+  // HANDLERS PERSONAL Y BLANQUEO DE CLAVE
   // =========================================================
   const handleCrearStaff = async (e) => {
     e.preventDefault();
     try {
       await api.post("/ops/staff", newStaff);
-      setNewStaff({ name: "", email: "", password: "", role: "employee" });
+      setNewStaff({
+        name: "",
+        email: "",
+        password: "",
+        role: "employee",
+        permissions: {
+          canGivePoints: true,
+          canCreateRoutines: false,
+          canManageStock: false,
+          canRegisterClients: true,
+        },
+        workSchedule: {
+          days: ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
+          startTime: "07:00",
+          endTime: "22:00",
+        },
+      });
       notificar("Integrante del equipo creado");
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "Error al crear integrante");
+    }
+  };
+
+  const handleTogglePermisoStaff = async (emp, field) => {
+    try {
+      const valorActual = Boolean(emp.permissions?.[field]);
+      await api.put(`/ops/staff/${emp._id}`, {
+        permissions: { [field]: !valorActual },
+      });
+      notificar("Permiso actualizado");
+      onRefresh();
+    } catch {
+      notificar("No se pudo actualizar el permiso");
+    }
+  };
+
+  const handleConfirmarBlanqueoStaff = async (e) => {
+    e.preventDefault();
+    if (!resetStaffModal || resetStaffPassword.trim().length < 4) {
+      notificar("Ingresá una nueva clave de al menos 4 caracteres");
+      return;
+    }
+    setResetStaffLoading(true);
+    try {
+      await api.post(`/ops/staff/${resetStaffModal._id}/reset-password`, {
+        newPassword: resetStaffPassword.trim(),
+      });
+      notificar(`¡Clave actualizada para ${resetStaffModal.name}!`);
+      setResetStaffModal(null);
+      setResetStaffPassword("");
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo blanquear la contraseña",
+      );
+    } finally {
+      setResetStaffLoading(false);
     }
   };
 
@@ -284,17 +360,105 @@ export default function AdminView({
     });
   };
 
-  const handleAprobarCliente = async (cliente, activarCuota) => {
+  // =========================================================
+  // HANDLERS SOCIOS, EXCEL Y BAJA SEGURA
+  // =========================================================
+  const handleExportarExcel = async () => {
+    setExportingExcel(true);
     try {
-      await api.post(`/ops/clients/${cliente._id}/approve`, {
-        activateMembership: activarCuota,
-        amountARS: Number(cuotaBaseARS) || 45000,
+      const response = await api.get("/ops/clients/export-excel", {
+        responseType: "blob",
       });
-      notificar(
-        activarCuota
-          ? `¡${cliente.name} aprobado con cuota activa!`
-          : `Acceso aprobado para ${cliente.name}`,
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute(
+        "download",
+        `Socios_CG_Center_${new Date().toISOString().slice(0, 10)}.xlsx`,
       );
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      notificar("Excel descargado con todos los socios");
+    } catch {
+      notificar("No se pudo generar el archivo Excel");
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handleCrearSocioRapido = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/ops/clients", {
+        ...newClientForm,
+        assignedTrainer: newClientForm.assignedTrainer || null,
+      });
+      setNewClientForm({
+        name: "",
+        dni: "",
+        phone: "",
+        email: "",
+        assignedTrainer: "",
+      });
+      notificar("¡Socio registrado con éxito (Clave inicial = DNI)!");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo registrar el socio");
+    }
+  };
+
+  const abrirEdicionSocio = (c) => {
+    setEditingClientId(c._id);
+    setEditClientForm({
+      name: c.name || "",
+      dni: c.dni || "",
+      phone: c.phone || "",
+      email: c.email || "",
+      assignedTrainer: c.assignedTrainer?._id || c.assignedTrainer || "",
+    });
+  };
+
+  const handleGuardarEdicionSocio = async (clientId) => {
+    try {
+      await api.put(`/ops/clients/${clientId}`, {
+        ...editClientForm,
+        assignedTrainer: editClientForm.assignedTrainer || null,
+      });
+      setEditingClientId("");
+      notificar("Datos del socio actualizados");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al actualizar socio");
+    }
+  };
+
+  const handleBajaSeguraSocio = (c) => {
+    setConfirmState({
+      title: "Dar de baja socio (con resguardo histórico)",
+      message: `¿Dar de baja a ${c.name} (DNI ${c.dni})? Sus datos quedan resguardados en el Excel histórico y su DNI queda libre por si vuelve en el futuro.`,
+      confirmText: "Confirmar baja",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/ops/clients/${c._id}`);
+          notificar("Socio dado de baja y resguardado en historial");
+          onRefresh();
+        } catch (err) {
+          notificar(
+            err.response?.data?.error || "No se pudo dar de baja al socio",
+          );
+        }
+      },
+    });
+  };
+
+  const handleAprobarCliente = async (cliente) => {
+    try {
+      await api.post(`/ops/clients/${cliente._id}/approve`);
+      notificar(`¡Acceso aprobado para ${cliente.name}!`);
       onRefresh();
     } catch {
       notificar("Error al aprobar solicitud");
@@ -320,36 +484,6 @@ export default function AdminView({
     });
   };
 
-  const handleCobrarCuota = async (cliente) => {
-    try {
-      const base = Number(cuotaBaseARS) || 45000;
-      const deuda = cliente.membership?.balanceDue || 0;
-      const totalBase = deuda > 0 ? deuda : base;
-      const pct = Math.min(100, Math.max(0, Number(descuentoAdminPct) || 0));
-      const montoFinal = Math.max(
-        0,
-        totalBase - Math.round((totalBase * pct) / 100),
-      );
-
-      const { data } = await api.post(`/ops/clients/${cliente._id}/renew`, {
-        plan: cliente.membership?.plan || "Pase Libre Mensual",
-        planPrice: base,
-        discountPercent: pct,
-        amountARS: montoFinal,
-      });
-      const pts = data.pointsAwarded ?? pointsForm.onTimeRenewal;
-      const tagDesc = pct > 0 ? ` (Desc. ${pct}%)` : "";
-      notificar(
-        data.onTime
-          ? `¡Cuota al día cobrada a ${cliente.name}${tagDesc}! (+${pts} pts)`
-          : `Cuota vencida cobrada a ${cliente.name}${tagDesc} (Sin pts)`,
-      );
-      onRefresh();
-    } catch {
-      notificar("No se pudo registrar el cobro");
-    }
-  };
-
   const handlePromoCliente = async (cliente, promoType) => {
     try {
       const { data } = await api.post(`/ops/clients/${cliente._id}/promo`, {
@@ -357,8 +491,10 @@ export default function AdminView({
       });
       notificar(`¡+${data.pointsAwarded} pts acreditados a ${cliente.name}!`);
       onRefresh();
-    } catch {
-      notificar("No se pudieron acreditar los puntos");
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudieron acreditar los puntos",
+      );
     }
   };
 
@@ -370,27 +506,17 @@ export default function AdminView({
         clientId: cliente._id,
         productId: prodId,
         mode,
+        quantity: Number(prodQtyForClient) || 1,
       });
+      setProdQtyForClient(1);
       notificar(
         mode === "redeem"
           ? `¡Canje registrado para ${cliente.name}!`
-          : `¡Compra y puntos acreditados a ${cliente.name}!`,
+          : `¡Venta y puntos registrados para ${cliente.name}!`,
       );
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "Error al registrar producto");
-    }
-  };
-
-  const handleSumarTolerancia = async (cliente) => {
-    try {
-      const { data } = await api.post(
-        `/ops/clients/${cliente._id}/grace-class`,
-      );
-      notificar(`Tolerancia registrada (${data.graceClassesUsed}/3 clases)`);
-      onRefresh();
-    } catch {
-      notificar("Error al registrar tolerancia");
     }
   };
 
@@ -403,6 +529,9 @@ export default function AdminView({
     }
   };
 
+  // =========================================================
+  // HANDLERS CLASES, CARTELES, STOCK Y DESAFÍOS
+  // =========================================================
   const handleCrearClase = async (e) => {
     e.preventDefault();
     try {
@@ -512,12 +641,14 @@ export default function AdminView({
       await api.post("/ops/products", newProd);
       setNewProd({
         name: "",
+        category: "suplementos",
+        stock: "10",
         price: "",
         pointsAwarded: "10",
         isRedeemable: false,
         redeemCostPoints: "0",
       });
-      notificar("Producto agregado");
+      notificar("Producto agregado al stock");
       onRefresh();
     } catch {
       notificar("Error al guardar producto");
@@ -528,6 +659,8 @@ export default function AdminView({
     setEditingProdId(p._id);
     setEditProdForm({
       name: p.name,
+      category: p.category || "suplementos",
+      stock: String(p.stock ?? 0),
       price: String(p.price),
       pointsAwarded: String(p.pointsAwarded || 0),
       isRedeemable: Boolean(p.isRedeemable),
@@ -539,10 +672,10 @@ export default function AdminView({
     try {
       await api.put(`/ops/products/${prodId}`, editProdForm);
       setEditingProdId("");
-      notificar("Producto actualizado");
+      notificar("Producto y stock actualizados");
       onRefresh();
-    } catch {
-      notificar("Error al actualizar producto");
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al actualizar producto");
     }
   };
 
@@ -559,7 +692,13 @@ export default function AdminView({
   const handleGuardarTablaPuntos = async (e) => {
     e.preventDefault();
     try {
-      await api.put("/ops/points-config", pointsForm);
+      await api.put("/ops/points-config", {
+        onTimeRenewal: Number(pointsForm.onTimeRenewal) || 0,
+        googleReview: Number(pointsForm.googleReview) || 0,
+        igStory: Number(pointsForm.igStory) || 0,
+        classBooking: Number(pointsForm.classBooking) || 0,
+        communityPost: Math.max(0, Number(pointsForm.communityPost) || 0),
+      });
       notificar("Valores de puntos actualizados");
       onRefresh();
     } catch (err) {
@@ -574,17 +713,17 @@ export default function AdminView({
     try {
       await api.post("/ops/challenges", newChallenge);
       setNewChallenge({ title: "", period: "monthly", prize: "", endDate: "" });
-      notificar("¡Desafío iniciado! Los puntos quedan fijos hasta su cierre.");
+      notificar("¡Desafío iniciado! Se cuentan los puntos desde este momento.");
       onRefresh();
-    } catch {
-      notificar("Error al iniciar desafío");
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al iniciar desafío");
     }
   };
 
   const handleCerrarDesafio = (ch) => {
     setConfirmState({
       title: "Cerrar desafío y coronar ganador",
-      message: `¿Cerrar "${ch.title}" ahora y premiar al socio #1 del ranking?`,
+      message: `¿Cerrar "${ch.title}" ahora y premiar al socio #1 que sumó más puntos durante el desafío?`,
       confirmText: "Cerrar y premiar",
       variant: "primary",
       onConfirm: async () => {
@@ -594,7 +733,7 @@ export default function AdminView({
           const ganador = data.challenge?.winner;
           notificar(
             ganador && ganador.points > 0
-              ? `¡Ganador coronado: ${ganador.name}!`
+              ? `¡Ganador coronado: ${ganador.name} (${ganador.points} pts)!`
               : "Desafío cerrado",
           );
           onRefresh();
@@ -608,7 +747,9 @@ export default function AdminView({
   const empleadosActivos = staffUsers.filter(
     (u) => !["client", "admin", "superadmin"].includes(u.role),
   );
-  const profesores = staffUsers.filter((u) => u.role === "trainer");
+  const profesores = staffUsers.filter(
+    (u) => u.role === "trainer" || u.permissions?.canCreateRoutines === true,
+  );
   const clientesPendientes = staffUsers.filter(
     (u) => u.role === "client" && u.approvalStatus === "pending",
   );
@@ -616,25 +757,23 @@ export default function AdminView({
     (u) => u.role === "client" && u.approvalStatus !== "pending",
   );
 
-  const clientesFiltrados = clientesAprobados.filter((c) => {
-    const info = clasificarEstadoCliente(c);
-    const coincideFiltro =
-      clientFilter === "todos" || info.estado === clientFilter;
-    const q = clientSearch.trim().toLowerCase();
-    const coincideTexto =
-      !q ||
-      c.name.toLowerCase().includes(q) ||
-      (c.dni && c.dni.toLowerCase().includes(q));
-    return coincideFiltro && coincideTexto;
-  });
+  const qSocio = clientSearch.trim().toLowerCase();
+  const clientesFiltrados = qSocio
+    ? clientesAprobados.filter(
+        (c) =>
+          c.name.toLowerCase().includes(qSocio) ||
+          (c.dni && c.dni.toLowerCase().includes(qSocio)) ||
+          (c.phone && c.phone.toLowerCase().includes(qSocio)),
+      )
+    : clientesAprobados.slice(0, 40);
 
   const TABS_ADMIN = [
-    { id: "personal", label: "Personal & Turnos", icon: Users },
+    { id: "clientes", label: "Socios & Puntos", icon: UserCheck },
+    { id: "stock", label: "Stock & Prod.", icon: Package },
+    { id: "personal", label: "Personal & Permisos", icon: Users },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
-    { id: "clientes", label: "Clientes", icon: UserCheck },
     { id: "clases", label: "Clases", icon: Calendar },
     { id: "inicio", label: "Editar Inicio", icon: Megaphone },
-    { id: "caja", label: "Caja & Prod.", icon: DollarSign },
     { id: "desafios", label: "Desafíos & Buzón", icon: Trophy },
     { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
   ];
@@ -651,8 +790,144 @@ export default function AdminView({
         onCancel={() => setConfirmState(null)}
       />
 
+      {/* MODAL BLANQUEAR CLAVE DE EMPLEADO / PROFESOR */}
+      {resetStaffModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmarBlanqueoStaff}
+            className="bg-zinc-900 border border-amber-400/60 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-amber-400 font-black text-sm">
+                <KeyRound className="w-4 h-4" />
+                <span>Blanquear Contraseña de Equipo</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStaffModal(null);
+                  setResetStaffPassword("");
+                }}
+                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300">
+              Asignale una nueva clave provisoria a{" "}
+              <strong className="text-white">{resetStaffModal.name}</strong> (
+              {resetStaffModal.email}).
+            </p>
+
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">
+                Nueva contraseña provisoria
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={resetStaffPassword}
+                onChange={(e) => setResetStaffPassword(e.target.value)}
+                placeholder="Ej: cgcenter2026"
+                className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStaffModal(null);
+                  setResetStaffPassword("");
+                }}
+                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={resetStaffLoading}
+                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                {resetStaffLoading ? "Guardando..." : "Guardar Nueva Clave"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL DE DOBLE SEGURO CON CONTRASEÑA PARA INICIAR / RESETEAR RANKING ANUAL */}
+      {rankingSecurityModal && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={ejecutarCambioRanking}
+            className="bg-zinc-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center gap-2.5 text-amber-400">
+              <ShieldAlert className="w-6 h-6 shrink-0" />
+              <div className="text-xs font-black uppercase tracking-wider">
+                Confirmación de Seguridad Obligatoria
+              </div>
+            </div>
+
+            <h3 className="text-lg font-black text-white">
+              {rankingSecurityModal === "start"
+                ? "¿Iniciar Tabla Anual desde 0?"
+                : "¿Resetear todos los puntos a 0?"}
+            </h3>
+
+            <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5">
+              {rankingSecurityModal === "start"
+                ? "Todos los socios comenzarán con 0 puntos y a partir de este momento cada compra, clase, post o bono sumará puntos oficiales. Además se guardará un respaldo automático previo."
+                : "ATENCIÓN: Se borrarán todos los puntos actuales de todos los socios (volverán a 0) y se pausará la suma de puntos. Por seguridad se guardará una copia de respaldo automática en Soporte Master."}
+            </p>
+
+            <div>
+              <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                Ingresá tu Contraseña de Administración para confirmar:
+              </label>
+              <input
+                type="password"
+                required
+                autoFocus
+                value={rankingAdminPassword}
+                onChange={(e) => setRankingAdminPassword(e.target.value)}
+                placeholder="Contraseña de Administración..."
+                className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRankingSecurityModal(null);
+                  setRankingAdminPassword("");
+                }}
+                className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={rankingSecurityLoading}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                {rankingSecurityLoading
+                  ? "Verificando..."
+                  : rankingSecurityModal === "start"
+                    ? "Sí, Iniciar Tabla Anual"
+                    : "Sí, Resetear a 0"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Cabecera */}
-      <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
+      <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-bold uppercase text-lime-400">
             Administración Oficial
@@ -670,6 +945,66 @@ export default function AdminView({
           {menuMovil ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           <span>Menú</span>
         </button>
+      </div>
+
+      {/* Tarjeta de Control Oficial del Ranking Anual */}
+      <div
+        className={`rounded-3xl p-4 sm:p-5 border flex flex-wrap items-center justify-between gap-4 ${
+          rankingAnualIniciado
+            ? "bg-emerald-500/10 border-emerald-400/40"
+            : "bg-amber-500/10 border-amber-400/50"
+        }`}
+      >
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Trophy
+              className={`w-4 h-4 ${
+                rankingAnualIniciado ? "text-emerald-400" : "text-amber-400"
+              }`}
+            />
+            <span className="text-xs font-black uppercase tracking-wider text-white">
+              Estado Tabla Anual de Puntos:{" "}
+              {rankingAnualIniciado ? (
+                <span className="text-emerald-400">ACTIVA</span>
+              ) : (
+                <span className="text-amber-400">
+                  EN ESPERA (TODOS EN 0 PTS)
+                </span>
+              )}
+            </span>
+          </div>
+          <p className="text-xs text-zinc-300">
+            {rankingAnualIniciado
+              ? `Iniciada el ${
+                  siteConfig?.annualRankingStartedAt
+                    ? new Date(
+                        siteConfig.annualRankingStartedAt,
+                      ).toLocaleDateString("es-AR")
+                    : "hoy"
+                }. Todas las compras, clases y bonos suman puntos normalmente.`
+              : "Los socios arrancan en 0 puntos. Nadie suma puntos hasta que des el OK oficial."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!rankingAnualIniciado ? (
+            <button
+              type="button"
+              onClick={() => abrirSeguroRanking("start")}
+              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Play className="w-4 h-4" /> Dar el OK e Iniciar Tabla Anual
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => abrirSeguroRanking("reset")}
+              className="bg-zinc-950 hover:bg-red-500/20 border border-red-500/40 text-red-300 font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Resetear a 0 / Pausar
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Menú móvil desplegable */}
@@ -722,7 +1057,1000 @@ export default function AdminView({
       </div>
 
       {/* =========================================================
-          PESTAÑA 1: PERSONAL Y TURNOS
+          PESTAÑA 1: SOCIOS, ALTA RÁPIDA, PUNTOS Y VENTAS
+         ========================================================= */}
+      {tab === "clientes" && (
+        <div className="space-y-5">
+          {clientesPendientes.length > 0 && (
+            <div className="bg-amber-500/10 border border-amber-400/50 rounded-2xl p-4 space-y-2.5">
+              <div className="text-xs font-bold text-amber-300">
+                Solicitudes pendientes ({clientesPendientes.length})
+              </div>
+              {clientesPendientes.map((sol) => (
+                <div
+                  key={sol._id}
+                  className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <strong className="text-white">{sol.name}</strong> · DNI:{" "}
+                    {sol.dni}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAprobarCliente(sol)}
+                      className="bg-lime-400 text-zinc-950 font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" /> Aprobar Acceso
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRechazarCliente(sol)}
+                      className="p-1.5 text-zinc-400 hover:text-red-400 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Alta rápida de nuevo socio */}
+          <form
+            onSubmit={handleCrearSocioRapido}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-white text-sm flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-lime-400" /> Alta Rápida de
+                Nuevo Socio (Clave inicial = DNI)
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportarExcel}
+                disabled={exportingExcel}
+                className="bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                {exportingExcel ? "Generando..." : "Descargar Excel de Socios"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Nombre y Apellido *"
+                value={newClientForm.name}
+                onChange={(e) =>
+                  setNewClientForm({ ...newClientForm, name: e.target.value })
+                }
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+              />
+              <input
+                type="text"
+                required
+                placeholder="DNI (sin puntos) *"
+                value={newClientForm.dni}
+                onChange={(e) =>
+                  setNewClientForm({ ...newClientForm, dni: e.target.value })
+                }
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Teléfono (opcional)"
+                value={newClientForm.phone}
+                onChange={(e) =>
+                  setNewClientForm({ ...newClientForm, phone: e.target.value })
+                }
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+              />
+              <input
+                type="email"
+                placeholder="Correo (opcional)"
+                value={newClientForm.email}
+                onChange={(e) =>
+                  setNewClientForm({ ...newClientForm, email: e.target.value })
+                }
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+              />
+              <select
+                value={newClientForm.assignedTrainer}
+                onChange={(e) =>
+                  setNewClientForm({
+                    ...newClientForm,
+                    assignedTrainer: e.target.value,
+                  })
+                }
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+                title="Profesor de referencia (opcional)"
+              >
+                <option value="">Profe de referencia (opc.)</option>
+                {profesores.map((pr) => (
+                  <option key={pr._id} value={pr._id}>
+                    Prof. {pr.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black rounded-xl py-2 px-4 cursor-pointer"
+              >
+                + Registrar Socio
+              </button>
+            </div>
+          </form>
+
+          {/* Buscador */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4">
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={clientSearch}
+                onChange={(e) => setClientSearch(e.target.value)}
+                placeholder={`Buscar entre ${clientesAprobados.length} socios por DNI, apellido, nombre o teléfono...`}
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Lista de socios */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 divide-y divide-zinc-800">
+            {clientesFiltrados.map((c) => {
+              const abierto = managedClientId === c._id;
+              const editando = editingClientId === c._id;
+
+              return (
+                <div key={c._id} className="py-3 space-y-3">
+                  {editando ? (
+                    <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                      <div className="font-bold text-lime-400">
+                        Editando ficha de {c.name}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                        <input
+                          type="text"
+                          value={editClientForm.name}
+                          onChange={(e) =>
+                            setEditClientForm({
+                              ...editClientForm,
+                              name: e.target.value,
+                            })
+                          }
+                          placeholder="Nombre completo"
+                          className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={editClientForm.dni}
+                          onChange={(e) =>
+                            setEditClientForm({
+                              ...editClientForm,
+                              dni: e.target.value,
+                            })
+                          }
+                          placeholder="DNI"
+                          className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={editClientForm.phone}
+                          onChange={(e) =>
+                            setEditClientForm({
+                              ...editClientForm,
+                              phone: e.target.value,
+                            })
+                          }
+                          placeholder="Teléfono"
+                          className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
+                        />
+                        <input
+                          type="email"
+                          value={editClientForm.email}
+                          onChange={(e) =>
+                            setEditClientForm({
+                              ...editClientForm,
+                              email: e.target.value,
+                            })
+                          }
+                          placeholder="Correo electrónico"
+                          className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
+                        />
+                        <select
+                          value={editClientForm.assignedTrainer}
+                          onChange={(e) =>
+                            setEditClientForm({
+                              ...editClientForm,
+                              assignedTrainer: e.target.value,
+                            })
+                          }
+                          className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
+                        >
+                          <option value="">Sin profe asignado</option>
+                          {profesores.map((pr) => (
+                            <option key={pr._id} value={pr._id}>
+                              Prof. {pr.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingClientId("")}
+                          className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleGuardarEdicionSocio(c._id)}
+                          className="px-3.5 py-1.5 rounded-xl bg-lime-400 text-zinc-950 font-bold cursor-pointer"
+                        >
+                          Guardar Cambios
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-white text-sm flex flex-wrap items-center gap-2">
+                          <span>{c.name}</span>
+                          <span className="text-[11px] bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2 py-0.5 rounded-full font-black">
+                            Anual: {c.points?.annual ?? 0} pts
+                          </span>
+                          <span className="text-[11px] bg-sky-500/15 text-sky-300 border border-sky-400/30 px-2 py-0.5 rounded-full font-bold">
+                            Canjeables: {c.points?.redeemable ?? 0} pts
+                          </span>
+                          {c.assignedTrainer?.name && (
+                            <span className="text-[11px] bg-purple-500/15 text-purple-300 border border-purple-400/30 px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1">
+                              <Dumbbell className="w-3 h-3" /> Prof.{" "}
+                              {c.assignedTrainer.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-zinc-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span>
+                            DNI: <strong>{c.dni || "S/D"}</strong>
+                          </span>
+                          {c.phone && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="w-3 h-3" /> {c.phone}
+                            </span>
+                          )}
+                          {c.email && (
+                            <span className="inline-flex items-center gap-1">
+                              <Mail className="w-3 h-3" /> {c.email}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManagedClientId(abierto ? "" : c._id);
+                            setProdQtyForClient(1);
+                            if (!selectedProdForClient && products[0]) {
+                              setSelectedProdForClient(products[0]._id);
+                            }
+                          }}
+                          className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {abierto ? "Cerrar Panel" : "+ Puntos / Venta"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => abrirEdicionSocio(c)}
+                          className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleResetDni(c)}
+                          className="bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" /> Clave = DNI
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleBajaSeguraSocio(c)}
+                          className="bg-zinc-950 border border-zinc-800 hover:border-red-500/50 text-zinc-400 hover:text-red-400 p-1.5 rounded-xl cursor-pointer"
+                          title="Dar de baja socio (resguarda historial)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Panel desplegable de Puntos y Productos */}
+                  {abierto && (
+                    <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-2">
+                        <div className="font-bold text-white flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-sky-400" />{" "}
+                          Acreditar Bonos Rápidos a {c.name}:
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePromoCliente(c, "on_time_renewal")
+                            }
+                            className="bg-zinc-900 hover:bg-zinc-800 border border-emerald-500/40 text-emerald-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Cuota al
+                            Día (+{pointsForm.onTimeRenewal} pts)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePromoCliente(c, "ig_story")}
+                            className="bg-zinc-900 hover:bg-zinc-800 border border-pink-500/40 text-pink-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" /> Historia IG (+
+                            {pointsForm.igStory} pts)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePromoCliente(c, "google_review")
+                            }
+                            className="bg-zinc-900 hover:bg-zinc-800 border border-amber-400/40 text-amber-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5" /> Reseña Google (+
+                            {pointsForm.googleReview} pts)
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="font-bold text-white flex items-center gap-1.5">
+                          <ShoppingBag className="w-3.5 h-3.5 text-lime-400" />{" "}
+                          Registrar Venta o Canje de Producto:
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <select
+                            value={
+                              selectedProdForClient || products[0]?._id || ""
+                            }
+                            onChange={(e) =>
+                              setSelectedProdForClient(e.target.value)
+                            }
+                            className="flex-1 min-w-[160px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs outline-none"
+                          >
+                            {products.map((p) => (
+                              <option key={p._id} value={p._id}>
+                                {p.name} (Stock: {p.stock ?? 0} · $
+                                {p.price.toLocaleString("es-AR")} · +
+                                {p.pointsAwarded} pts
+                                {p.isRedeemable
+                                  ? ` · Canje: ${p.redeemCostPoints} pts`
+                                  : ""}
+                                )
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="1"
+                            max="50"
+                            value={prodQtyForClient}
+                            onChange={(e) =>
+                              setProdQtyForClient(e.target.value)
+                            }
+                            className="w-16 bg-zinc-900 border border-zinc-800 rounded-xl px-2 py-2 text-center font-bold outline-none"
+                            title="Cantidad"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleProductoCliente(c, "buy")}
+                            className="bg-lime-400 text-zinc-950 font-bold px-3 py-2 rounded-xl cursor-pointer"
+                          >
+                            Registrar Venta (+pts)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProductoCliente(c, "redeem")}
+                            className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
+                          >
+                            Canjear
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 2: CONTROL DE STOCK, PRODUCTOS Y REGLAS DE PUNTOS
+         ========================================================= */}
+      {tab === "stock" && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-zinc-900/90 border border-lime-400/40 rounded-2xl p-4">
+              <div className="text-[11px] font-bold text-zinc-400">
+                UNIDADES EN STOCK
+              </div>
+              <div className="text-2xl font-black text-lime-400 mt-1">
+                {totalUnidadesStock}
+              </div>
+              <div className="text-[11px] text-zinc-400 mt-1">
+                En {products.length} productos activos
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
+              <div className="text-[11px] font-bold text-zinc-400">
+                ALERTA BAJO STOCK (≤ 5)
+              </div>
+              <div className="text-2xl font-black text-amber-400 mt-1">
+                {productosBajoStock.length}
+              </div>
+              <div className="text-[11px] text-zinc-400 mt-1">
+                Productos por reponer
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
+              <div className="text-[11px] font-bold text-zinc-400">
+                UNIDADES VENDIDAS HOY
+              </div>
+              <div className="text-2xl font-black text-white mt-1">
+                {unidadesVendidasHoy}
+              </div>
+              <div className="text-[11px] text-zinc-400 mt-1">
+                Canjes realizados hoy: {canjesHoy}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
+              <div className="text-[11px] font-bold text-zinc-400">
+                PUNTOS OTORGADOS HOY
+              </div>
+              <div className="text-2xl font-black text-sky-400 mt-1">
+                +{puntosOtorgadosHoy} pts
+              </div>
+            </div>
+          </div>
+
+          {/* Tabla de Puntos del Gimnasio (con Puntos por publicar en Comunidad configurable) */}
+          <form
+            onSubmit={handleGuardarTablaPuntos}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-white text-base">
+                  Tabla de Puntos del Gimnasio
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Configurá cuántos puntos suma cada acción (poné 0 en Comunidad
+                  si preferís que publicar no sume puntos).
+                </p>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ${
+                  hayDesafioActivo
+                    ? "bg-amber-500/15 border-amber-400/40 text-amber-300"
+                    : "bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
+                }`}
+              >
+                {hayDesafioActivo ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" /> Bloqueado durante desafío
+                    activo
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-3.5 h-3.5" /> Editable (Sin desafío
+                    activo)
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Cuota al Día (pts)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={hayDesafioActivo}
+                  value={pointsForm.onTimeRenewal}
+                  onChange={(e) =>
+                    setPointsForm({
+                      ...pointsForm,
+                      onTimeRenewal: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Reseña Google (pts)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={hayDesafioActivo}
+                  value={pointsForm.googleReview}
+                  onChange={(e) =>
+                    setPointsForm({
+                      ...pointsForm,
+                      googleReview: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Historia IG (pts)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={hayDesafioActivo}
+                  value={pointsForm.igStory}
+                  onChange={(e) =>
+                    setPointsForm({ ...pointsForm, igStory: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Reserva Clase (pts)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={hayDesafioActivo}
+                  value={pointsForm.classBooking}
+                  onChange={(e) =>
+                    setPointsForm({
+                      ...pointsForm,
+                      classBooking: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Puntos por publicar en Comunidad
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={hayDesafioActivo}
+                  value={pointsForm.communityPost}
+                  onChange={(e) =>
+                    setPointsForm({
+                      ...pointsForm,
+                      communityPost: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
+                />
+              </div>
+            </div>
+
+            {!hayDesafioActivo && (
+              <button
+                type="submit"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" /> Guardar Valores de Puntos
+              </button>
+            )}
+          </form>
+
+          {/* Cargar Producto con etiquetas claras arriba de cada campo */}
+          <form
+            onSubmit={handleCrearProducto}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
+          >
+            <h3 className="font-bold text-white text-base">
+              Cargar Producto al Stock (Suplementos, Ropa, Bebidas, Accesorios)
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Nombre del producto *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej: Proteína Whey"
+                  value={newProd.name}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, name: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Categoría
+                </label>
+                <select
+                  value={newProd.category}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, category: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                >
+                  {CATEGORIAS_PROD.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Stock inicial (unidades) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  placeholder="10"
+                  value={newProd.stock}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, stock: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Precio ($) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  placeholder="Ej: 15000"
+                  value={newProd.price}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, price: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Puntos que suma al comprar
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="10"
+                  value={newProd.pointsAwarded}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, pointsAwarded: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  ¿Se canjea por puntos?
+                </label>
+                <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newProd.isRedeemable}
+                    onChange={(e) =>
+                      setNewProd({ ...newProd, isRedeemable: e.target.checked })
+                    }
+                  />
+                  <span>Canjeable ({newProd.isRedeemable ? "Sí" : "No"})</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              {newProd.isRedeemable && (
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">
+                    Puntos necesarios para canje
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Ej: 200"
+                    value={newProd.redeemCostPoints}
+                    onChange={(e) =>
+                      setNewProd({
+                        ...newProd,
+                        redeemCostPoints: e.target.value,
+                      })
+                    }
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                + Guardar en Stock
+              </button>
+            </div>
+          </form>
+
+          {/* Lista de Stock Editable + Movimientos del Día */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white text-sm">
+                Inventario de Productos y Stock (Editables)
+              </h3>
+              <div className="space-y-2.5">
+                {products.map((p) => {
+                  const editando = editingProdId === p._id;
+                  const stockActual = p.stock ?? 0;
+                  return (
+                    <div
+                      key={p._id}
+                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-2"
+                    >
+                      {editando ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Nombre del producto
+                              </label>
+                              <input
+                                type="text"
+                                value={editProdForm.name}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    name: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Stock Disponible (unidades)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={editProdForm.stock}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    stock: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-sky-400/50 rounded-lg px-2.5 py-1.5 font-bold text-sky-400 outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Precio ($)
+                              </label>
+                              <input
+                                type="number"
+                                value={editProdForm.price}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    price: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Puntos que suma{" "}
+                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                              </label>
+                              <input
+                                type="number"
+                                disabled={hayDesafioActivo}
+                                value={editProdForm.pointsAwarded}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    pointsAwarded: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Puntos para canje{" "}
+                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                              </label>
+                              <input
+                                type="number"
+                                disabled={hayDesafioActivo}
+                                value={editProdForm.redeemCostPoints}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    redeemCostPoints: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between pt-1">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editProdForm.isRedeemable}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    isRedeemable: e.target.checked,
+                                  })
+                                }
+                              />
+                              <span>Canjeable por puntos</span>
+                            </label>
+
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingProdId("")}
+                                className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleGuardarEdicionProducto(p._id)
+                                }
+                                className="px-3 py-1 rounded-lg bg-lime-400 text-zinc-950 font-bold cursor-pointer"
+                              >
+                                Guardar
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-white flex items-center gap-2">
+                              <span>{p.name}</span>
+                              <span
+                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                  stockActual === 0
+                                    ? "bg-red-500/20 text-red-300"
+                                    : stockActual <= 5
+                                      ? "bg-amber-500/20 text-amber-300"
+                                      : "bg-emerald-500/20 text-emerald-300"
+                                }`}
+                              >
+                                Stock: {stockActual} u.
+                              </span>
+                            </div>
+                            <div className="text-lime-400">
+                              ${p.price.toLocaleString("es-AR")} · Suma{" "}
+                              {p.pointsAwarded} pts
+                              {p.isRedeemable
+                                ? ` · Canje: ${p.redeemCostPoints} pts`
+                                : ""}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => abrirEdicionProducto(p)}
+                              className="p-1.5 rounded-lg text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                              title="Editar stock, precio o puntos"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEliminarProducto(p._id)}
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                              title="Eliminar producto"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white text-sm">
+                Historial de Ventas, Puntos y Canjes
+              </h3>
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {transactions.slice(0, 40).map((t) => (
+                  <div
+                    key={t._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-white">
+                        {t.description}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        Socio: {t.client?.name || "—"} · Registró:{" "}
+                        {t.staff?.name || t.handledBy?.name || "—"}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      {t.pointsDelta !== 0 && (
+                        <div
+                          className={`font-black ${
+                            t.pointsDelta > 0
+                              ? "text-lime-400"
+                              : "text-amber-400"
+                          }`}
+                        >
+                          {t.pointsDelta > 0
+                            ? `+${t.pointsDelta} pts`
+                            : `${t.pointsDelta} pts`}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 3: PERSONAL, PERMISOS GRANULARES Y BLANQUEO DE CLAVE
          ========================================================= */}
       {tab === "personal" && (
         <div className="space-y-6">
@@ -756,7 +2084,6 @@ export default function AdminView({
                 }
                 className="bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-lime-400"
               />
-
               <input
                 type="password"
                 name="nuevo_integrante_clave"
@@ -781,6 +2108,39 @@ export default function AdminView({
                 <option value="maintenance">Mantenimiento</option>
               </select>
             </div>
+
+            <div className="flex flex-wrap gap-3 text-xs">
+              {[
+                {
+                  key: "canGivePoints",
+                  label: "Dar puntos / registrar ventas",
+                },
+                { key: "canManageStock", label: "Cargar y editar stock" },
+                { key: "canRegisterClients", label: "Dar de alta socios" },
+                { key: "canCreateRoutines", label: "Armar rutinas" },
+              ].map((perm) => (
+                <label
+                  key={perm.key}
+                  className="inline-flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(newStaff.permissions?.[perm.key])}
+                    onChange={(e) =>
+                      setNewStaff({
+                        ...newStaff,
+                        permissions: {
+                          ...newStaff.permissions,
+                          [perm.key]: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  <span>{perm.label}</span>
+                </label>
+              ))}
+            </div>
+
             <button
               type="submit"
               className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
@@ -791,34 +2151,80 @@ export default function AdminView({
 
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-bold text-white text-base">
-              Equipo Activo ({empleadosActivos.length})
+              Equipo Activo y Permisos ({empleadosActivos.length})
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {empleadosActivos.map((emp) => (
                 <div
                   key={emp._id}
-                  className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-3.5 flex items-center justify-between gap-2"
+                  className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-4 space-y-3"
                 >
-                  <div>
-                    <div className="font-bold text-white text-sm">
-                      {emp.name}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-white text-sm">
+                        {emp.name}
+                      </div>
+                      <div className="text-xs text-lime-400">
+                        {emp.role === "employee"
+                          ? "Recepción"
+                          : emp.role === "trainer"
+                            ? "Profesor"
+                            : "Mantenimiento"}{" "}
+                        · {emp.email}
+                      </div>
                     </div>
-                    <div className="text-xs text-lime-400">
-                      {emp.role === "employee"
-                        ? "Recepción"
-                        : emp.role === "trainer"
-                          ? "Profesor"
-                          : "Mantenimiento"}
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetStaffModal(emp);
+                          setResetStaffPassword("");
+                        }}
+                        className="bg-zinc-900 hover:bg-amber-400/15 border border-zinc-700 hover:border-amber-400/50 text-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        title="Blanquear contraseña de este integrante"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" /> Blanquear Clave
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarStaff(emp)}
+                        className="p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        title="Dar de baja"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                    <div className="text-[11px] text-zinc-500">{emp.email}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleEliminarStaff(emp)}
-                    className="p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {[
+                      { key: "canGivePoints", label: "Puntos/Ventas" },
+                      { key: "canManageStock", label: "Stock" },
+                      { key: "canRegisterClients", label: "Alta Socios" },
+                      { key: "canCreateRoutines", label: "Rutinas" },
+                    ].map((perm) => {
+                      const activo = Boolean(emp.permissions?.[perm.key]);
+                      return (
+                        <button
+                          key={perm.key}
+                          type="button"
+                          onClick={() =>
+                            handleTogglePermisoStaff(emp, perm.key)
+                          }
+                          className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer ${
+                            activo
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : "bg-zinc-900 border-zinc-800 text-zinc-500"
+                          }`}
+                        >
+                          {activo ? "✓ " : "+ "}
+                          {perm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
             </div>
@@ -827,7 +2233,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: CHAT CG CENTER (1 A 1 PRIVADO)
+          PESTAÑA 4: CHAT CG CENTER (1 A 1 PRIVADO)
          ========================================================= */}
       {tab === "chat" && (
         <StaffChatPanel
@@ -841,303 +2247,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 3: CLIENTES, COBRO CON DESCUENTO Y SUMAR PUNTOS
-         ========================================================= */}
-      {tab === "clientes" && (
-        <div className="space-y-5">
-          {clientesPendientes.length > 0 && (
-            <div className="bg-amber-500/10 border border-amber-400/50 rounded-2xl p-4 space-y-2.5">
-              <div className="text-xs font-bold text-amber-300">
-                Solicitudes pendientes ({clientesPendientes.length})
-              </div>
-              {clientesPendientes.map((sol) => (
-                <div
-                  key={sol._id}
-                  className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div>
-                    <strong className="text-white">{sol.name}</strong> · DNI:{" "}
-                    {sol.dni}
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAprobarCliente(sol, true)}
-                      className="bg-lime-400 text-zinc-950 font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" /> Aprobar + Cobrar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAprobarCliente(sol, false)}
-                      className="bg-zinc-800 text-white px-3 py-1.5 rounded-lg cursor-pointer"
-                    >
-                      Solo Aprobar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRechazarCliente(sol)}
-                      className="p-1.5 text-zinc-400 hover:text-red-400 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Buscador, valor cuota base, descuento (%) y filtros */}
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[220px]">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={clientSearch}
-                  onChange={(e) => setClientSearch(e.target.value)}
-                  placeholder="Buscar socio por DNI, apellido o nombre..."
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Cuota base ($):</span>
-                  <input
-                    type="number"
-                    value={cuotaBaseARS}
-                    onChange={(e) => setCuotaBaseARS(e.target.value)}
-                    className="w-24 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-lime-400 outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Descuento:</span>
-                  <div className="relative w-20">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={descuentoAdminPct}
-                      onChange={(e) => setDescuentoAdminPct(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-2.5 pr-6 py-1.5 text-xs font-bold text-sky-400 outline-none"
-                    />
-                    <span className="absolute right-2.5 top-1.5 text-xs font-black text-zinc-400 pointer-events-none">
-                      %
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { id: "todos", label: "Todos" },
-                { id: "al_dia", label: "Al día" },
-                { id: "parcial", label: "Con saldo parcial" },
-                { id: "por_vencer", label: "Por vencer" },
-                { id: "vence_hoy", label: "Vence hoy" },
-                { id: "vencido", label: "Vencidos (1-3 clases)" },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setClientFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                    clientFilter === f.id
-                      ? "bg-lime-400 text-zinc-950"
-                      : "bg-zinc-950 text-zinc-400 border border-zinc-800"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Lista de socios con acciones directas y panel desplegable de Sumar Puntos / Cantina */}
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 divide-y divide-zinc-800">
-            {clientesFiltrados.map((c) => {
-              const info = clasificarEstadoCliente(c);
-              const alDiaPuntos = esSocioAlDiaParaPuntos(c);
-              const abierto = managedClientId === c._id;
-              const pctDesc = Math.min(
-                100,
-                Math.max(0, Number(descuentoAdminPct) || 0),
-              );
-              const baseSocio =
-                (c.membership?.balanceDue || 0) > 0
-                  ? c.membership.balanceDue
-                  : Number(cuotaBaseARS) || 45000;
-              const montoCobroVisual = Math.max(
-                0,
-                baseSocio - Math.round((baseSocio * pctDesc) / 100),
-              );
-
-              return (
-                <div key={c._id} className="py-3 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-white text-sm flex flex-wrap items-center gap-2">
-                        <span>{c.name}</span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                            info.badge === "green"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : info.badge === "amber"
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-red-500/20 text-red-300"
-                          }`}
-                        >
-                          {info.label}
-                        </span>
-                      </div>
-                      <div className="text-zinc-400">
-                        DNI: <strong>{c.dni || "S/D"}</strong> · Vencimiento:{" "}
-                        <strong>
-                          {c.membership?.dueDate
-                            ? new Date(c.membership.dueDate).toLocaleDateString(
-                                "es-AR",
-                              )
-                            : "Sin fecha"}
-                        </strong>{" "}
-                        · Canjeables:{" "}
-                        <strong className="text-lime-400">
-                          {c.points?.redeemable ?? 0} pts
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setManagedClientId(abierto ? "" : c._id);
-                          if (!selectedProdForClient && products[0]) {
-                            setSelectedProdForClient(products[0]._id);
-                          }
-                        }}
-                        className="bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {abierto ? "Cerrar Puntos" : "+ Puntos / Cantina"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleResetDni(c)}
-                        className="bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" /> Clave = DNI
-                      </button>
-
-                      {info.estado === "vencido" && (
-                        <button
-                          type="button"
-                          onClick={() => handleSumarTolerancia(c)}
-                          className="bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold px-2.5 py-1.5 rounded-xl cursor-pointer"
-                        >
-                          +1 Tolerancia ({c.membership?.graceClassesUsed || 0}
-                          /3)
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleCobrarCuota(c)}
-                        className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold px-3 py-1.5 rounded-xl cursor-pointer"
-                      >
-                        {alDiaPuntos
-                          ? `Cobrar $${montoCobroVisual.toLocaleString("es-AR")}${pctDesc > 0 ? ` (-${pctDesc}%)` : ""} (+${pointsForm.onTimeRenewal} pts)`
-                          : `Cobrar $${montoCobroVisual.toLocaleString("es-AR")}${pctDesc > 0 ? ` (-${pctDesc}%)` : ""} (Sin pts)`}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Panel desplegable de Administración para sumar puntos y productos al socio */}
-                  {abierto && (
-                    <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
-                      <div className="space-y-2">
-                        <div className="font-bold text-white flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-sky-400" />{" "}
-                          Acreditar Bonos Rápidos a {c.name}:
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handlePromoCliente(c, "ig_story")}
-                            className="bg-zinc-900 hover:bg-zinc-800 border border-pink-500/40 text-pink-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5" /> Historia IG (+
-                            {pointsForm.igStory} pts)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handlePromoCliente(c, "google_review")
-                            }
-                            className="bg-zinc-900 hover:bg-zinc-800 border border-amber-400/40 text-amber-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Star className="w-3.5 h-3.5" /> Reseña Google (+
-                            {pointsForm.googleReview} pts)
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="font-bold text-white flex items-center gap-1.5">
-                          <ShoppingBag className="w-3.5 h-3.5 text-lime-400" />{" "}
-                          Compra o Canje de Producto:
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <select
-                            value={
-                              selectedProdForClient || products[0]?._id || ""
-                            }
-                            onChange={(e) =>
-                              setSelectedProdForClient(e.target.value)
-                            }
-                            className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs outline-none"
-                          >
-                            {products.map((p) => (
-                              <option key={p._id} value={p._id}>
-                                {p.name} (${p.price.toLocaleString("es-AR")} · +
-                                {p.pointsAwarded} pts
-                                {p.isRedeemable
-                                  ? ` · Canje: ${p.redeemCostPoints} pts`
-                                  : ""}
-                                )
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => handleProductoCliente(c, "buy")}
-                            className="bg-lime-400 text-zinc-950 font-bold px-3 py-2 rounded-xl cursor-pointer"
-                          >
-                            Cobrar (+pts)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleProductoCliente(c, "redeem")}
-                            className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
-                          >
-                            Canjear
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          PESTAÑA 4: CLASES GRUPALES (CREAR, VER Y EDITAR TODAS)
+          PESTAÑA 5: CLASES GRUPALES
          ========================================================= */}
       {tab === "clases" && (
         <div className="space-y-6">
@@ -1205,7 +2315,7 @@ export default function AdminView({
               />
               <input
                 type="text"
-                placeholder="Precio opcional (ej: $5.000)"
+                placeholder="Arancel opcional (ej: $5.000)"
                 value={newClass.price}
                 onChange={(e) =>
                   setNewClass({ ...newClass, price: e.target.value })
@@ -1241,25 +2351,14 @@ export default function AdminView({
             </button>
           </form>
 
-          {/* Listado completo de clases creadas con edición inline */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-white text-base">
-                  Clases Activas en el Calendario ({classes.length})
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  Todas estas clases se muestran automáticamente en el Inicio y
-                  en la agenda de los socios. Podés editarlas o quitarlas cuando
-                  quieras.
-                </p>
-              </div>
-            </div>
+            <h3 className="font-bold text-white text-base">
+              Clases Activas en el Calendario ({classes.length})
+            </h3>
 
             {classes.length === 0 ? (
               <div className="text-xs text-zinc-500 py-4">
-                No hay clases cargadas todavía. Usá el formulario de arriba para
-                crear la primera.
+                No hay clases cargadas todavía.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1350,35 +2449,6 @@ export default function AdminView({
                             />
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2">
-                            <input
-                              type="text"
-                              value={editClassForm.price}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  price: e.target.value,
-                                })
-                              }
-                              placeholder="Precio opcional"
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            />
-                            <select
-                              value={editClassForm.recurrenceType}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  recurrenceType: e.target.value,
-                                })
-                              }
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            >
-                              <option value="annual">Todo el año</option>
-                              <option value="monthly">Mensual</option>
-                              <option value="weekly">Semanal</option>
-                            </select>
-                          </div>
-
                           <div className="flex justify-end gap-2 pt-1">
                             <button
                               type="button"
@@ -1446,7 +2516,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 5: EDITAR INICIO (CARTELES ILIMITADOS CON FECHA Y HORA)
+          PESTAÑA 6: EDITAR INICIO (CARTELES ILIMITADOS CON FECHA Y HORA)
          ========================================================= */}
       {tab === "inicio" && (
         <div className="space-y-6">
@@ -1460,8 +2530,6 @@ export default function AdminView({
               </h3>
               <p className="text-xs text-zinc-400">
                 Podés publicar todos los avisos que necesites al mismo tiempo.
-                Cada uno muestra su fecha y hora en la portada y se oculta solo
-                al vencer.
               </p>
             </div>
 
@@ -1584,7 +2652,6 @@ export default function AdminView({
             </button>
           </form>
 
-          {/* Listado de carteles publicados activos */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-bold text-white text-sm">
               Carteles Publicados Actualmente (
@@ -1593,8 +2660,7 @@ export default function AdminView({
 
             {(siteConfig?.publicNotices || []).length === 0 ? (
               <div className="text-xs text-zinc-500 py-4">
-                No hay carteles publicados todavía. Usá el formulario de arriba
-                para agregar uno o varios.
+                No hay carteles publicados todavía.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1639,475 +2705,6 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 6: CAJA, EDICIÓN DE PRODUCTOS Y CONFIGURACIÓN DE PUNTOS
-         ========================================================= */}
-      {tab === "caja" && (
-        <div className="space-y-6">
-          {/* Arqueo Diario, Semanal, Mensual y Anual */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-zinc-900/90 border border-lime-400/40 rounded-2xl p-4">
-              <div className="text-[11px] font-bold text-zinc-400">
-                CAJA DE HOY (DIARIA)
-              </div>
-              <div className="text-2xl font-black text-lime-400 mt-1">
-                ${cajaDiaria.toLocaleString("es-AR")}
-              </div>
-              <div className="text-[11px] text-zinc-400 mt-1">
-                Cuotas: ${cajaDiariaCuotas.toLocaleString("es-AR")} · Prod: $
-                {cajaDiariaProd.toLocaleString("es-AR")}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
-              <div className="text-[11px] font-bold text-zinc-400">
-                ESTA SEMANA (7 DÍAS)
-              </div>
-              <div className="text-2xl font-black text-white mt-1">
-                ${cajaSemanal.toLocaleString("es-AR")}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
-              <div className="text-[11px] font-bold text-zinc-400">
-                ESTE MES
-              </div>
-              <div className="text-2xl font-black text-white mt-1">
-                ${cajaMensual.toLocaleString("es-AR")}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
-              <div className="text-[11px] font-bold text-zinc-400">
-                ACUMULADO ANUAL ({new Date().getFullYear()})
-              </div>
-              <div className="text-2xl font-black text-white mt-1">
-                ${cajaAnual.toLocaleString("es-AR")}
-              </div>
-            </div>
-          </div>
-
-          {/* Tabla de Puntos del Gimnasio (Editable mientras NO haya desafío activo) */}
-          <form
-            onSubmit={handleGuardarTablaPuntos}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-white text-base">
-                  Tabla de Puntos del Gimnasio
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  Podés modificar cuántos puntos otorga cada acción siempre que
-                  no haya un desafío activo.
-                </p>
-              </div>
-
-              <span
-                className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ${
-                  hayDesafioActivo
-                    ? "bg-amber-500/15 border-amber-400/40 text-amber-300"
-                    : "bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
-                }`}
-              >
-                {hayDesafioActivo ? (
-                  <>
-                    <Lock className="w-3.5 h-3.5" /> Bloqueado durante desafío
-                    activo
-                  </>
-                ) : (
-                  <>
-                    <Unlock className="w-3.5 h-3.5" /> Editable (Sin desafío
-                    activo)
-                  </>
-                )}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Cuota al día (pts)
-                </label>
-                <input
-                  type="number"
-                  disabled={hayDesafioActivo}
-                  value={pointsForm.onTimeRenewal}
-                  onChange={(e) =>
-                    setPointsForm({
-                      ...pointsForm,
-                      onTimeRenewal: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Reseña Google (pts)
-                </label>
-                <input
-                  type="number"
-                  disabled={hayDesafioActivo}
-                  value={pointsForm.googleReview}
-                  onChange={(e) =>
-                    setPointsForm({
-                      ...pointsForm,
-                      googleReview: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Historia IG (pts)
-                </label>
-                <input
-                  type="number"
-                  disabled={hayDesafioActivo}
-                  value={pointsForm.igStory}
-                  onChange={(e) =>
-                    setPointsForm({ ...pointsForm, igStory: e.target.value })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Reserva Clase (pts)
-                </label>
-                <input
-                  type="number"
-                  disabled={hayDesafioActivo}
-                  value={pointsForm.classBooking}
-                  onChange={(e) =>
-                    setPointsForm({
-                      ...pointsForm,
-                      classBooking: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Post Muro (pts)
-                </label>
-                <input
-                  type="number"
-                  disabled={hayDesafioActivo}
-                  value={pointsForm.communityPost}
-                  onChange={(e) =>
-                    setPointsForm({
-                      ...pointsForm,
-                      communityPost: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 disabled:opacity-50 rounded-xl px-3 py-2 font-bold text-lime-400 outline-none"
-                />
-              </div>
-            </div>
-
-            {!hayDesafioActivo && (
-              <button
-                type="submit"
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" /> Guardar Valores de Puntos
-              </button>
-            )}
-          </form>
-
-          {/* Crear Producto */}
-          <form
-            onSubmit={handleCrearProducto}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
-          >
-            <h3 className="font-bold text-white text-base">
-              Crear Producto o Premio Canjeable
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
-              <input
-                type="text"
-                required
-                placeholder="Producto (ej: Agua Chica)"
-                value={newProd.name}
-                onChange={(e) =>
-                  setNewProd({ ...newProd, name: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <input
-                type="number"
-                required
-                placeholder="Precio ($)"
-                value={newProd.price}
-                onChange={(e) =>
-                  setNewProd({ ...newProd, price: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <input
-                type="number"
-                placeholder="Puntos que suma"
-                value={newProd.pointsAwarded}
-                onChange={(e) =>
-                  setNewProd({ ...newProd, pointsAwarded: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newProd.isRedeemable}
-                  onChange={(e) =>
-                    setNewProd({ ...newProd, isRedeemable: e.target.checked })
-                  }
-                />
-                <span>Canjeable ({newProd.isRedeemable ? "Sí" : "No"})</span>
-              </label>
-              {newProd.isRedeemable ? (
-                <input
-                  type="number"
-                  placeholder="Costo canje (pts)"
-                  value={newProd.redeemCostPoints}
-                  onChange={(e) =>
-                    setNewProd({
-                      ...newProd,
-                      redeemCostPoints: e.target.value,
-                    })
-                  }
-                  className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-                />
-              ) : (
-                <button
-                  type="submit"
-                  className="bg-lime-400 text-zinc-950 font-bold rounded-xl py-2.5 cursor-pointer"
-                >
-                  Guardar Producto
-                </button>
-              )}
-            </div>
-            {newProd.isRedeemable && (
-              <button
-                type="submit"
-                className="bg-lime-400 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
-              >
-                Guardar Producto Canjeable
-              </button>
-            )}
-          </form>
-
-          {/* Lista de Productos con Botón Editar + Historial */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white text-sm">
-                Lista de Precios y Puntos (Editables)
-              </h3>
-              <div className="space-y-2.5">
-                {products.map((p) => {
-                  const editando = editingProdId === p._id;
-                  return (
-                    <div
-                      key={p._id}
-                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-2"
-                    >
-                      {editando ? (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[10px] text-zinc-400 mb-0.5">
-                                Nombre
-                              </label>
-                              <input
-                                type="text"
-                                value={editProdForm.name}
-                                onChange={(e) =>
-                                  setEditProdForm({
-                                    ...editProdForm,
-                                    name: e.target.value,
-                                  })
-                                }
-                                className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] text-zinc-400 mb-0.5">
-                                Precio ($) (Siempre editable)
-                              </label>
-                              <input
-                                type="number"
-                                value={editProdForm.price}
-                                onChange={(e) =>
-                                  setEditProdForm({
-                                    ...editProdForm,
-                                    price: e.target.value,
-                                  })
-                                }
-                                className="w-full bg-zinc-900 border border-lime-400/50 rounded-lg px-2.5 py-1.5 font-bold text-lime-400 outline-none"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[10px] text-zinc-400 mb-0.5">
-                                Puntos al comprar{" "}
-                                {hayDesafioActivo ? "(Bloqueado)" : ""}
-                              </label>
-                              <input
-                                type="number"
-                                disabled={hayDesafioActivo}
-                                value={editProdForm.pointsAwarded}
-                                onChange={(e) =>
-                                  setEditProdForm({
-                                    ...editProdForm,
-                                    pointsAwarded: e.target.value,
-                                  })
-                                }
-                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] text-zinc-400 mb-0.5">
-                                Costo canje (pts){" "}
-                                {hayDesafioActivo ? "(Bloqueado)" : ""}
-                              </label>
-                              <input
-                                type="number"
-                                disabled={hayDesafioActivo}
-                                value={editProdForm.redeemCostPoints}
-                                onChange={(e) =>
-                                  setEditProdForm({
-                                    ...editProdForm,
-                                    redeemCostPoints: e.target.value,
-                                  })
-                                }
-                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-1">
-                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={editProdForm.isRedeemable}
-                                onChange={(e) =>
-                                  setEditProdForm({
-                                    ...editProdForm,
-                                    isRedeemable: e.target.checked,
-                                  })
-                                }
-                              />
-                              <span>Canjeable por puntos</span>
-                            </label>
-
-                            <div className="flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setEditingProdId("")}
-                                className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 cursor-pointer"
-                              >
-                                Cancelar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleGuardarEdicionProducto(p._id)
-                                }
-                                className="px-3 py-1 rounded-lg bg-lime-400 text-zinc-950 font-bold cursor-pointer"
-                              >
-                                Guardar
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <div className="font-bold text-white">{p.name}</div>
-                            <div className="text-lime-400">
-                              ${p.price.toLocaleString("es-AR")} · Suma{" "}
-                              {p.pointsAwarded} pts
-                              {p.isRedeemable
-                                ? ` · Canje: ${p.redeemCostPoints} pts`
-                                : ""}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => abrirEdicionProducto(p)}
-                              className="p-1.5 rounded-lg text-sky-400 hover:bg-sky-500/10 cursor-pointer"
-                              title="Editar precio o puntos"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleEliminarProducto(p._id)}
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
-                              title="Eliminar producto"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white text-sm">
-                Historial de Movimientos
-              </h3>
-              <div className="space-y-2 max-h-80 overflow-y-auto">
-                {transactions.slice(0, 30).map((t) => (
-                  <div
-                    key={t._id}
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-white">
-                        {t.description}
-                      </div>
-                      <div className="text-[11px] text-zinc-500">
-                        Socio: {t.client?.name || "—"} · Registró:{" "}
-                        {t.staff?.name || t.handledBy?.name || "—"}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      {t.amountARS > 0 && (
-                        <div className="font-black text-lime-400">
-                          +${t.amountARS.toLocaleString("es-AR")}
-                        </div>
-                      )}
-                      {t.pointsDelta !== 0 && (
-                        <div className="text-[11px] text-zinc-300">
-                          {t.pointsDelta > 0
-                            ? `+${t.pointsDelta} pts`
-                            : `${t.pointsDelta} pts`}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
           PESTAÑA 7: DESAFÍOS Y BUZÓN
          ========================================================= */}
       {tab === "desafios" && (
@@ -2121,13 +2718,13 @@ export default function AdminView({
                 Crear Desafío con Premio
               </h3>
               <p className="text-xs text-zinc-400">
-                Mientras un desafío esté activo, los puntos de cuotas y
-                productos quedan protegidos sin cambios.
+                Los puntos del desafío se cuentan exclusivamente desde el
+                momento en que lo creás hasta su fecha de cierre.
               </p>
               <input
                 type="text"
                 required
-                placeholder="Título (ej: Desafío Mes de Diciembre)"
+                placeholder="Título (ej: Desafío Verano CG)"
                 value={newChallenge.title}
                 onChange={(e) =>
                   setNewChallenge({ ...newChallenge, title: e.target.value })
@@ -2142,9 +2739,9 @@ export default function AdminView({
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 >
-                  <option value="weekly">Ranking Semanal</option>
-                  <option value="monthly">Ranking Mensual</option>
-                  <option value="annual">Ranking Anual</option>
+                  <option value="weekly">Desafío Semanal</option>
+                  <option value="monthly">Desafío Mensual</option>
+                  <option value="annual">Desafío Anual</option>
                 </select>
                 <input
                   type="date"
@@ -2162,7 +2759,7 @@ export default function AdminView({
               <input
                 type="text"
                 required
-                placeholder="Premio (ej: 1 Mes Gratis + 20% Descuento Próxima Cuota)"
+                placeholder="Premio (ej: Suplemento + Remera Oficial CG)"
                 value={newChallenge.prize}
                 onChange={(e) =>
                   setNewChallenge({ ...newChallenge, prize: e.target.value })
@@ -2180,19 +2777,31 @@ export default function AdminView({
             {activeChallenges.map((ch) => (
               <div
                 key={ch._id}
-                className="bg-zinc-900/85 border border-lime-400/40 rounded-2xl p-4 flex items-center justify-between gap-2 text-xs"
+                className="bg-zinc-900/85 border border-lime-400/40 rounded-2xl p-4 space-y-2 text-xs"
               >
-                <div>
-                  <div className="font-bold text-white text-sm">{ch.title}</div>
-                  <div className="text-lime-400">Premio: {ch.prize}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-white text-sm">
+                      {ch.title}
+                    </div>
+                    <div className="text-lime-400">Premio: {ch.prize}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCerrarDesafio(ch)}
+                    className="bg-amber-400 text-zinc-950 font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Award className="w-3.5 h-3.5" /> Cerrar y Premiar
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCerrarDesafio(ch)}
-                  className="bg-amber-400 text-zinc-950 font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Award className="w-3.5 h-3.5" /> Cerrar y Premiar
-                </button>
+                {(ch.leaderboard || []).length > 0 && (
+                  <div className="pt-2 border-t border-zinc-800 text-[11px] text-zinc-300">
+                    Líder actual:{" "}
+                    <strong className="text-lime-400">
+                      {ch.leaderboard[0].name} ({ch.leaderboard[0].points} pts)
+                    </strong>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -2225,13 +2834,14 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 8: COMUNIDAD COLORIDA
+          PESTAÑA 8: COMUNIDAD
          ========================================================= */}
       {tab === "comunidad" && (
         <CommunityFeedPanel
           user={user}
           posts={posts}
           pointsForPost={pointsForm.communityPost}
+          annualRankingStarted={rankingAnualIniciado}
           canCreate={true}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}

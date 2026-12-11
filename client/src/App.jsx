@@ -15,6 +15,8 @@ import {
   Calendar,
   Sun,
   Moon,
+  KeyRound,
+  X,
 } from "lucide-react";
 import api from "./services/api";
 import AuthModal from "./components/AuthModal";
@@ -75,6 +77,15 @@ export default function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [slideIdx, setSlideIdx] = useState(0);
 
+  // Modal Cambiar Clave para cualquier usuario logueado
+  const [showChangePassModal, setShowChangePassModal] = useState(false);
+  const [passForm, setPassForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [changingPass, setChangingPass] = useState(false);
+
   // Modo Claro (Celeste y Gris Claro) / Modo Oscuro
   const [lightMode, setLightMode] = useState(() => {
     return localStorage.getItem("cg_theme_mode") === "light";
@@ -91,10 +102,15 @@ export default function App() {
     }
   }, [lightMode]);
 
+  useEffect(() => {
+    document.documentElement.dataset.accent = siteConfig?.themeColor || "lime";
+  }, [siteConfig?.themeColor]);
+
   // Datos operativos del panel
   const [machines, setMachines] = useState([]);
   const [routines, setRoutines] = useState([]);
   const [staffUsers, setStaffUsers] = useState([]);
+  const [trainersList, setTrainersList] = useState([]);
   const [products, setProducts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [posts, setPosts] = useState([]);
@@ -147,13 +163,31 @@ export default function App() {
       setRanking(resRanking.data.ranking || []);
       setChallengesData(resChallenges.data || {});
 
+      if (u.role === "client") {
+        const resAuthUsers = await api.get("/auth/users");
+        const soloProfes = (resAuthUsers.data.users || []).filter(
+          (item) =>
+            item.role === "trainer" ||
+            item.permissions?.canCreateRoutines === true,
+        );
+        setTrainersList(soloProfes);
+      }
+
       if (u.role !== "client") {
         const [resUsers, resProducts, resChat] = await Promise.all([
           api.get("/community/users"),
           api.get("/catalog/products"),
           api.get("/ops/staff-chat"),
         ]);
-        setStaffUsers(resUsers.data.users || []);
+        const todosUsuarios = resUsers.data.users || [];
+        setStaffUsers(todosUsuarios);
+        setTrainersList(
+          todosUsuarios.filter(
+            (item) =>
+              item.role === "trainer" ||
+              item.permissions?.canCreateRoutines === true,
+          ),
+        );
         setProducts(resProducts.data.products || []);
         const chats = resChat.data.messages || [];
         setStaffChatMessages(chats);
@@ -240,15 +274,49 @@ export default function App() {
 
   const handleCambiarAvatar = async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !user?._id) return;
     try {
       const fd = new FormData();
-      fd.append("avatar", file);
-      const { data } = await api.post("/auth/avatar", fd);
-      setUser(data.user);
+      fd.append("imagen", file);
+      const { data } = await api.post(`/ops/clients/${user._id}/avatar`, fd);
+      setUser(data.client);
       notificar("Foto de perfil actualizada");
-    } catch {
-      notificar("No se pudo actualizar la foto de perfil");
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo actualizar la foto de perfil",
+      );
+    }
+  };
+
+  const handleSubmitCambiarClave = async (e) => {
+    e.preventDefault();
+    if (passForm.newPassword.length < 4) {
+      notificar("La nueva clave debe tener al menos 4 caracteres");
+      return;
+    }
+    if (passForm.newPassword !== passForm.confirmPassword) {
+      notificar("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setChangingPass(true);
+    try {
+      await api.post("/auth/change-password", {
+        currentPassword: passForm.currentPassword,
+        newPassword: passForm.newPassword,
+      });
+      setPassForm({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: "",
+      });
+      setShowChangePassModal(false);
+      notificar("¡Contraseña actualizada con éxito!");
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo cambiar la contraseña",
+      );
+    } finally {
+      setChangingPass(false);
     }
   };
 
@@ -264,8 +332,8 @@ export default function App() {
 
   const galeria = siteConfig?.heroGallery || [];
   const mostrarPanelPrivado = user && !showPublicHome;
+  const logoPrincipal = siteConfig?.logoUrl || "/logo-cg.png";
 
-  // Combinar carteles legacy (si están activos) con la nueva lista múltiple publicNotices
   const cartelesActivos = [
     ...(siteConfig?.announcementBanner?.active &&
     siteConfig?.announcementBanner?.title
@@ -323,6 +391,103 @@ export default function App() {
         onClose={() => setPreviewImage(null)}
       />
 
+      {/* MODAL CAMBIAR CONTRASEÑA */}
+      {showChangePassModal && user && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitCambiarClave}
+            className="bg-zinc-900 border border-lime-400/50 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-lime-400 font-black text-sm">
+                <KeyRound className="w-4 h-4" />
+                <span>Cambiar Mi Contraseña</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChangePassModal(false)}
+                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Contraseña actual
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={passForm.currentPassword}
+                  onChange={(e) =>
+                    setPassForm({
+                      ...passForm,
+                      currentPassword: e.target.value,
+                    })
+                  }
+                  placeholder="Tu contraseña actual (o DNI si nunca la cambiaste)"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Nueva contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={passForm.newPassword}
+                  onChange={(e) =>
+                    setPassForm({ ...passForm, newPassword: e.target.value })
+                  }
+                  placeholder="Mínimo 4 caracteres"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Repetir nueva contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={passForm.confirmPassword}
+                  onChange={(e) =>
+                    setPassForm({
+                      ...passForm,
+                      confirmPassword: e.target.value,
+                    })
+                  }
+                  placeholder="Repetí la nueva contraseña"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowChangePassModal(false)}
+                className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={changingPass}
+                className="px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                {changingPass ? "Guardando..." : "Guardar Nueva Clave"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {popupGlobal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-zinc-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
@@ -363,9 +528,9 @@ export default function App() {
 
       {/* BARRA SUPERIOR */}
       <header className="sticky top-0 z-40 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2">
           {mostrarPanelPrivado ? (
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <label
                 className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-lime-400 cursor-pointer shrink-0 group"
                 title="Cambiar foto de perfil"
@@ -385,44 +550,44 @@ export default function App() {
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.heic,.heif"
                   className="hidden"
                   onChange={handleCambiarAvatar}
                 />
               </label>
 
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-black text-white text-sm truncate">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-black text-white text-xs sm:text-sm truncate max-w-[125px] sm:max-w-[220px]">
                     {user.role === "admin" ? "CG Center Gym" : user.name}
                   </span>
-                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-lime-400/15 border border-lime-400/40 text-lime-400 shrink-0">
+                  <span className="text-[9px] sm:text-[10px] font-black px-2 py-0.5 rounded-full bg-lime-400/15 border border-lime-400/40 text-lime-400 shrink-0">
                     {ROL_BADGE[user.role] || user.role}
                   </span>
                 </div>
                 <div className="text-[11px] text-zinc-400 truncate">
-                  {user.email}
+                  {user.email || (user.dni ? `DNI ${user.dni}` : "")}
                 </div>
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               {siteConfig?.logoUrl ? (
                 <img
                   src={siteConfig.logoUrl}
                   alt="CG Center Gym"
-                  className="w-10 h-10 rounded-full object-cover border border-lime-400"
+                  className="w-10 h-10 rounded-full object-cover border border-lime-400 shrink-0"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-2xl bg-lime-400 text-zinc-950 flex items-center justify-center font-black">
+                <div className="w-10 h-10 rounded-2xl bg-lime-400 text-zinc-950 flex items-center justify-center font-black shrink-0">
                   <Dumbbell className="w-5 h-5" />
                 </div>
               )}
-              <div>
-                <div className="font-black text-white text-sm tracking-tight">
+              <div className="min-w-0">
+                <div className="font-black text-white text-sm tracking-tight truncate">
                   CG CENTER GYM
                 </div>
-                <div className="text-[11px] text-zinc-400">
+                <div className="text-[11px] text-zinc-400 truncate">
                   {siteConfig?.address ||
                     "Av. Roca 523 · San Miguel de Tucumán"}
                 </div>
@@ -430,14 +595,16 @@ export default function App() {
             </div>
           )}
 
-          {/* Botones de navegación + Instalar App + Modo Claro / Oscuro */}
-          <div className="flex items-center gap-2">
-            <InstallAppButton />
+          {/* Botones de navegación + Instalar App + Modo Claro / Oscuro + Cambiar Clave */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <InstallAppButton logoUrl={logoPrincipal} />
+            </div>
 
             <button
               type="button"
               onClick={() => setLightMode(!lightMode)}
-              className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+              className="p-2 sm:p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer"
               title={
                 lightMode ? "Cambiar a Modo Oscuro" : "Cambiar a Modo Claro"
               }
@@ -445,12 +612,12 @@ export default function App() {
               {lightMode ? (
                 <>
                   <Moon className="w-4 h-4 text-sky-600" />
-                  <span className="hidden sm:inline">Oscuro</span>
+                  <span className="hidden md:inline">Oscuro</span>
                 </>
               ) : (
                 <>
                   <Sun className="w-4 h-4 text-amber-400" />
-                  <span className="hidden sm:inline">Claro</span>
+                  <span className="hidden md:inline">Claro</span>
                 </>
               )}
             </button>
@@ -459,17 +626,29 @@ export default function App() {
               <>
                 <button
                   type="button"
+                  onClick={() => setShowChangePassModal(true)}
+                  className="p-2 sm:px-3 sm:py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  title="Cambiar contraseña"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden lg:inline">Cambiar Clave</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowPublicHome(!showPublicHome)}
-                  className="bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  className="bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Home className="w-3.5 h-3.5 text-lime-400" />
-                  <span>{showPublicHome ? "Volver a Mi Panel" : "Inicio"}</span>
+                  <span className="hidden sm:inline">
+                    {showPublicHome ? "Mi Panel" : "Inicio"}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="bg-zinc-900 hover:bg-red-500/20 border border-zinc-800 hover:border-red-500/40 text-zinc-300 hover:text-red-300 text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  className="bg-zinc-900 hover:bg-red-500/20 border border-zinc-800 hover:border-red-500/40 text-zinc-300 hover:text-red-300 text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Salir</span>
@@ -482,7 +661,7 @@ export default function App() {
                 className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Mi Panel</span>
+                <span>Ingresar</span>
               </button>
             )}
           </div>
@@ -515,6 +694,7 @@ export default function App() {
               <EmployeeView
                 user={user}
                 siteConfig={siteConfig}
+                machines={machines}
                 classes={publicClasses}
                 staffUsers={staffUsers}
                 products={products}
@@ -551,12 +731,16 @@ export default function App() {
                 machines={machines}
                 classes={publicClasses}
                 routines={routines}
+                trainers={trainersList}
                 ranking={ranking}
                 posts={posts}
                 messages={messages}
                 challengesData={challengesData}
                 onRefresh={refrescarTodo}
                 onPreviewImage={setPreviewImage}
+                onOpenChangePassword={() => setShowChangePassModal(true)}
+                onChangeAvatar={handleCambiarAvatar}
+                logoUrl={logoPrincipal}
                 notificar={notificar}
               />
             )}
@@ -564,6 +748,7 @@ export default function App() {
             {user.role === "maintenance" && (
               <MaintenanceView
                 user={user}
+                siteConfig={siteConfig}
                 machines={machines}
                 staffUsers={staffUsers}
                 posts={posts}
@@ -588,7 +773,6 @@ export default function App() {
         ) : (
           /* PORTADA PÚBLICA */
           <div className="space-y-10">
-            {/* Carteles y Eventos Activos (Ilimitados con Fecha y Hora) */}
             {cartelesActivos.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {cartelesActivos.map((item) => (
@@ -728,9 +912,8 @@ export default function App() {
                   Planes y Abonos
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Pagando tu cuota al día sumás +
-                  {siteConfig?.pointsConfig?.onTimeRenewal ?? 100} puntos
-                  automáticos para canjear premios.
+                  Sumá puntos entrenando, reservando clases y participando en la
+                  comunidad para canjear premios.
                 </p>
               </div>
 
@@ -756,7 +939,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* Calendario Semanal en Columnas (Lunes a Sábado ordenados por hora) */}
+            {/* Calendario Semanal en Columnas */}
             {publicClasses.length > 0 && (
               <section className="space-y-4">
                 <div>
@@ -785,7 +968,6 @@ export default function App() {
                         key={dia}
                         className="bg-zinc-900/85 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
                       >
-                        {/* Encabezado de la columna del día */}
                         <div className="bg-zinc-950 border-b border-zinc-800 px-3.5 py-2.5 flex items-center justify-between">
                           <span className="font-black text-xs uppercase tracking-wider text-lime-400">
                             {dia}
@@ -795,7 +977,6 @@ export default function App() {
                           </span>
                         </div>
 
-                        {/* Clases ordenadas cronológicamente debajo del día */}
                         <div className="p-2.5 space-y-2.5">
                           {clasesDelDia.length === 0 ? (
                             <div className="text-[11px] text-zinc-500 text-center py-6 px-2">
@@ -848,7 +1029,7 @@ export default function App() {
               {siteConfig?.address || "Av. Roca 523 · San Miguel de Tucumán"}
             </span>
           </div>
-          <InstallAppButton />
+          <InstallAppButton logoUrl={logoPrincipal} />
         </div>
       </footer>
     </div>

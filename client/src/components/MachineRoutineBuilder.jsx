@@ -87,8 +87,8 @@ export default function MachineRoutineBuilder({
       <div>
         <h3 className="font-bold text-white text-base">
           {isClientSelf
-            ? "Armar Mi Propia Rutina (Elegí las máquinas con un toque)"
-            : "Constructor Rápido de Rutinas (Todas las Máquinas)"}
+            ? "Armar Mi Propia Rutina · CG Center Gym"
+            : "Constructor Rápido de Rutinas · Sala Av. Roca 523"}
         </h3>
         <p className="text-xs text-zinc-400 mt-0.5">
           Tocá directamente las fotos de las máquinas que querés incluir y
@@ -96,6 +96,7 @@ export default function MachineRoutineBuilder({
         </p>
       </div>
 
+      {/* Datos principales */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {!isClientSelf && (
           <div>
@@ -131,6 +132,7 @@ export default function MachineRoutineBuilder({
         </div>
       </div>
 
+      {/* Buscador rápido opcional + Todas las fotos directamente */}
       <div className="space-y-2.5">
         <div className="relative max-w-xs">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-2.5" />
@@ -180,6 +182,7 @@ export default function MachineRoutineBuilder({
         </div>
       </div>
 
+      {/* Lista de máquinas elegidas */}
       {selectedExercises.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-zinc-800">
           <div className="text-xs font-bold text-lime-400">

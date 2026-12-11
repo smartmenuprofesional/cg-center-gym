@@ -52,7 +52,6 @@ const siteConfigSchema = new mongoose.Schema(
       price: { type: String, default: "" },
       expiresAt: { type: Date, default: null },
     },
-    // Múltiples carteles/eventos simultáneos con fecha y hora
     publicNotices: [
       {
         active: { type: Boolean, default: true },
@@ -70,9 +69,31 @@ const siteConfigSchema = new mongoose.Schema(
         expiresAt: { type: Date, default: null },
       },
     ],
-    // Reglas de puntos configurables mientras no haya desafío activo
+    // Control de inicio oficial del Ranking Anual (arranca cuando Admin da el OK)
+    annualRankingStarted: { type: Boolean, default: false },
+    annualRankingStartedAt: { type: Date, default: null },
+    // Respaldos automáticos generados antes de cada inicio o reseteo a 0
+    rankingBackups: [
+      {
+        createdAt: { type: Date, default: Date.now },
+        reason: { type: String, default: "" },
+        triggeredBy: { type: String, default: "Administración" },
+        entries: [
+          {
+            userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+            name: { type: String, default: "" },
+            dni: { type: String, default: "" },
+            weekly: { type: Number, default: 0 },
+            monthly: { type: Number, default: 0 },
+            annual: { type: Number, default: 0 },
+            redeemable: { type: Number, default: 0 },
+            total: { type: Number, default: 0 },
+          },
+        ],
+      },
+    ],
+    // Reglas de puntos configurables por acciones de redes, clases y muro
     pointsConfig: {
-      onTimeRenewal: { type: Number, default: 100 },
       googleReview: { type: Number, default: 50 },
       igStory: { type: Number, default: 10 },
       classBooking: { type: Number, default: 15 },

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Dumbbell,
   Calendar,
@@ -7,20 +7,25 @@ import {
   MessageSquare,
   Star,
   Award,
-  ThumbsUp,
   Send,
-  Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
-  CheckCircle2,
-  AlertCircle,
   Eye,
   Plus,
   Menu,
   X,
+  Pencil,
+  Trash2,
+  UserCircle,
+  UserCheck,
+  Camera,
+  KeyRound,
+  Save,
 } from "lucide-react";
 import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
+import ConfirmModal from "../components/ConfirmModal";
+import InstallAppButton from "../components/InstallAppButton";
 import api from "../services/api";
 
 const DIAS_POR_INDICE = [
@@ -72,20 +77,52 @@ const claseAplicaEnFecha = (cls, dateStr) => {
 
 export default function ClientView({
   user,
+  siteConfig,
   machines = [],
   classes = [],
   routines = [],
+  trainers = [],
   ranking = [],
   posts = [],
   messages = [],
   challengesData = {},
   onRefresh,
   onPreviewImage,
+  onOpenChangePassword,
+  onChangeAvatar,
+  logoUrl,
   notificar,
 }) {
   const [tab, setTab] = useState("rutinas");
   const [menuMovil, setMenuMovil] = useState(false);
   const [mostrarConstructor, setMostrarConstructor] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+
+  // Modal Solicitar Rutina a un Profe
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [requestForm, setRequestForm] = useState({
+    trainerId: "",
+    goal: "",
+    schedule: "",
+  });
+  const [sendingRequest, setSendingRequest] = useState(false);
+
+  // Edición de rutina existente
+  const [editingRoutine, setEditingRoutine] = useState(null);
+
+  // Mi Perfil (Celular y Mail)
+  const [profileForm, setProfileForm] = useState({
+    phone: user?.phone || "",
+    email: user?.email || "",
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    setProfileForm({
+      phone: user?.phone || "",
+      email: user?.email || "",
+    });
+  }, [user?.phone, user?.email]);
 
   // Calendario mensual de inscripción por fecha exacta
   const hoy = new Date();
@@ -93,19 +130,29 @@ export default function ClientView({
   const [calMonth, setCalMonth] = useState(hoy.getMonth());
   const [selectedDate, setSelectedDate] = useState(toDateStr(hoy));
 
-  // Muro social 24 hs
-  const [postContent, setPostContent] = useState("");
-  const [postImage, setPostImage] = useState(null);
-  const [posting, setPosting] = useState(false);
-
   // Ranking período
-  const [rankingPeriod, setRankingPeriod] = useState("monthly");
+  const [rankingPeriod, setRankingPeriod] = useState(
+    siteConfig?.annualRankingStarted ? "annual" : "monthly",
+  );
+
+  useEffect(() => {
+    if (siteConfig?.annualRankingStarted) {
+      setRankingPeriod("annual");
+    }
+  }, [siteConfig?.annualRankingStarted]);
 
   // Consultas a Recepción y Buzón
   const [consultaTexto, setConsultaTexto] = useState("");
   const [fbCategory, setFbCategory] = useState("sugerencia");
   const [fbMessage, setFbMessage] = useState("");
   const [fbAnonymous, setFbAnonymous] = useState(false);
+
+  // Valores dinámicos configurados por Administración
+  const pointsOnTimeRenewal = siteConfig?.pointsConfig?.onTimeRenewal ?? 100;
+  const pointsGoogleReview = siteConfig?.pointsConfig?.googleReview ?? 50;
+  const pointsIgStory = siteConfig?.pointsConfig?.igStory ?? 10;
+  const pointsClassBooking = siteConfig?.pointsConfig?.classBooking ?? 15;
+  const pointsCommunityPost = siteConfig?.pointsConfig?.communityPost ?? 20;
 
   const handleSaveSelfRoutine = async (payload) => {
     try {
@@ -118,6 +165,113 @@ export default function ClientView({
     }
   };
 
+  const handleRequestRoutine = async (e) => {
+    e.preventDefault();
+    if (!requestForm.trainerId) {
+      notificar("Elegí un profesor de la lista");
+      return;
+    }
+    setSendingRequest(true);
+    try {
+      await api.post("/routines/request", requestForm);
+      setShowRequestModal(false);
+      setRequestForm({ trainerId: "", goal: "", schedule: "" });
+      notificar("¡Pedido enviado al profesor! Te llegará en Mis Rutinas.");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo enviar la solicitud al profe",
+      );
+    } finally {
+      setSendingRequest(false);
+    }
+  };
+
+  const abrirEditarRutina = (rut) => {
+    setEditingRoutine({
+      _id: rut._id,
+      title: rut.title || "",
+      exercises: (rut.exercises || []).map((ex) => ({
+        name: ex.name || "",
+        sets: ex.sets ?? 3,
+        reps: ex.reps ?? "12",
+        weight: ex.weight || "",
+        machineImage: ex.machineImage || null,
+      })),
+    });
+  };
+
+  const handleUpdateExerciseField = (idx, field, value) => {
+    setEditingRoutine((prev) => {
+      const copia = [...prev.exercises];
+      copia[idx] = { ...copia[idx], [field]: value };
+      return { ...prev, exercises: copia };
+    });
+  };
+
+  const handleRemoveExerciseFromEdit = (idx) => {
+    setEditingRoutine((prev) => ({
+      ...prev,
+      exercises: prev.exercises.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleGuardarEdicionRutina = async (e) => {
+    e.preventDefault();
+    if (!editingRoutine) return;
+    try {
+      await api.put(`/routines/${editingRoutine._id}`, {
+        title: editingRoutine.title,
+        exercises: editingRoutine.exercises,
+      });
+      setEditingRoutine(null);
+      notificar("¡Rutina actualizada!");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo actualizar la rutina");
+    }
+  };
+
+  const handleEliminarRutina = (rut) => {
+    setConfirmState({
+      title: "Eliminar rutina",
+      message: `¿Querés eliminar "${rut.title}" de tus rutinas activas?`,
+      confirmText: "Eliminar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/routines/${rut._id}`);
+          notificar("Rutina eliminada");
+          onRefresh();
+        } catch {
+          notificar("No se pudo eliminar la rutina");
+        }
+      },
+    });
+  };
+
+  const handleGuardarPerfil = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      await api.put(`/ops/clients/${user._id}`, {
+        name: user.name,
+        dni: user.dni,
+        phone: profileForm.phone.trim(),
+        email: profileForm.email.trim(),
+      });
+      notificar("¡Tus datos de contacto quedaron guardados!");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudieron guardar tus datos",
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleToggleReservaFecha = async (classId) => {
     try {
       const { data } = await api.post(`/classes/${classId}/toggle-book`, {
@@ -125,41 +279,12 @@ export default function ClientView({
       });
       notificar(
         data.action === "booked"
-          ? "¡Lugar reservado para esa fecha! (+15 pts)"
+          ? `¡Lugar reservado para esa fecha! (+${pointsClassBooking} pts)`
           : "Reserva cancelada",
       );
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "No se pudo procesar la reserva");
-    }
-  };
-
-  const handleCrearPost = async (e) => {
-    e.preventDefault();
-    if (!postContent.trim()) return;
-    setPosting(true);
-    try {
-      const fd = new FormData();
-      fd.append("content", postContent.trim());
-      if (postImage) fd.append("imagen", postImage);
-      await api.post("/community/posts", fd);
-      setPostContent("");
-      setPostImage(null);
-      notificar("¡Publicado en el muro por 24 hs! (+20 pts)");
-      onRefresh();
-    } catch {
-      notificar("Error al publicar");
-    } finally {
-      setPosting(false);
-    }
-  };
-
-  const handleClap = async (postId) => {
-    try {
-      await api.put(`/community/posts/${postId}/clap`);
-      onRefresh();
-    } catch {
-      notificar("Error al apoyar publicación");
     }
   };
 
@@ -195,7 +320,6 @@ export default function ClientView({
     }
   };
 
-  // Calendario del mes
   const primerDiaMes = new Date(calYear, calMonth, 1).getDay();
   const totalDiasMes = new Date(calYear, calMonth + 1, 0).getDate();
   const celdasCalendario = [];
@@ -227,38 +351,315 @@ export default function ClientView({
     { id: "comunidad", label: "Comunidad (24 hs)", icon: Users },
     { id: "ranking", label: "Ranking y Premios", icon: Trophy },
     { id: "consultas", label: "Consultas y Buzón", icon: MessageSquare },
+    { id: "perfil", label: "Mi Perfil", icon: UserCircle },
   ];
+
+  const obtenerEtiquetaCreador = (rut) => {
+    const creadorId = rut.createdBy?._id || rut.createdBy;
+    const creadorNombre = rut.createdBy?.name;
+    if (!creadorId || String(creadorId) === String(user._id)) {
+      return "Armada por vos";
+    }
+    if (creadorNombre) {
+      return `Armada por: Prof. ${creadorNombre}`;
+    }
+    return "Armada por el Staff CG";
+  };
 
   return (
     <div className="space-y-5">
-      {/* Tarjeta de Estado de Cuota y Puntos del Socio */}
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      {/* MODAL SOLICITAR RUTINA A UN PROFE */}
+      {showRequestModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRequestRoutine}
+            className="bg-zinc-900 border border-lime-400/50 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-lime-400 font-black text-sm">
+                <UserCheck className="w-4 h-4" />
+                <span>Pedir Rutina a un Profe</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRequestModal(false)}
+                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300">
+              Elegí con qué profesor querés entrenar y contale tu objetivo o en
+              qué horario venís al gimnasio.
+            </p>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Profesor elegido *
+                </label>
+                <select
+                  required
+                  value={requestForm.trainerId}
+                  onChange={(e) =>
+                    setRequestForm({
+                      ...requestForm,
+                      trainerId: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                >
+                  <option value="">Seleccionar profesor...</option>
+                  {trainers.map((tr) => (
+                    <option key={tr._id} value={tr._id}>
+                      Prof. {tr.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Objetivo (ej: Tonificar, Hipertrofia, Bajar de peso, Fuerza)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={requestForm.goal}
+                  onChange={(e) =>
+                    setRequestForm({ ...requestForm, goal: e.target.value })
+                  }
+                  placeholder="Ej: Ganar masa muscular · 4 días por semana"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Horario habitual o aclaración (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={requestForm.schedule}
+                  onChange={(e) =>
+                    setRequestForm({
+                      ...requestForm,
+                      schedule: e.target.value,
+                    })
+                  }
+                  placeholder="Ej: Vengo a la tarde tipo 19 hs"
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowRequestModal(false)}
+                className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={sendingRequest}
+                className="px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                {sendingRequest ? "Enviando..." : "Enviar Pedido al Profe"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL EDITAR RUTINA DEL SOCIO */}
+      {editingRoutine && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleGuardarEdicionRutina}
+            className="bg-zinc-900 border border-sky-400/50 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div className="font-black text-sky-400 text-sm flex items-center gap-2">
+                <Pencil className="w-4 h-4" />
+                <span>Editar Rutina</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRoutine(null)}
+                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Nombre de la rutina
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingRoutine.title}
+                  onChange={(e) =>
+                    setEditingRoutine({
+                      ...editingRoutine,
+                      title: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-white font-bold outline-none"
+                />
+              </div>
+
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {editingRoutine.exercises.map((ex, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={ex.name}
+                        onChange={(e) =>
+                          handleUpdateExerciseField(idx, "name", e.target.value)
+                        }
+                        className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white font-bold outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveExerciseFromEdit(idx)}
+                        className="p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
+                        title="Quitar ejercicio"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-0.5">
+                          Series
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={ex.sets}
+                          onChange={(e) =>
+                            handleUpdateExerciseField(
+                              idx,
+                              "sets",
+                              Number(e.target.value),
+                            )
+                          }
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-0.5">
+                          Repeticiones
+                        </label>
+                        <input
+                          type="text"
+                          value={ex.reps}
+                          onChange={(e) =>
+                            handleUpdateExerciseField(
+                              idx,
+                              "reps",
+                              e.target.value,
+                            )
+                          }
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-0.5">
+                          Peso / Carga
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ej: 20 kg"
+                          value={ex.weight}
+                          onChange={(e) =>
+                            handleUpdateExerciseField(
+                              idx,
+                              "weight",
+                              e.target.value,
+                            )
+                          }
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingRoutine(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Encabezado limpio y motivador del Socio (sin textos de cuotas ni vencimientos) */}
       <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-bold uppercase text-lime-400">
-              {user.membership?.plan || "Pase Libre Mensual"}
+              Tu Espacio de Entrenamiento · CG Center Gym
             </div>
             <h2 className="text-xl font-black text-white mt-0.5">
               ¡Hola {user.name}!
             </h2>
-            <div className="text-xs text-zinc-400 mt-0.5">
-              Vencimiento de cuota:{" "}
-              <strong className="text-zinc-200">
-                {user.membership?.dueDate
-                  ? new Date(user.membership.dueDate).toLocaleDateString(
-                      "es-AR",
-                    )
-                  : "Consultá en recepción"}
-              </strong>
-            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              {user.assignedTrainer?.name
+                ? `Profesor de referencia: Prof. ${user.assignedTrainer.name}`
+                : "Entrená, sumá puntos y canjeá premios en el club."}
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl px-4 py-2.5 text-center">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl px-3.5 py-2 text-center">
               <div className="text-[10px] uppercase font-bold text-zinc-400">
-                Puntos Canjeables
+                Tabla Anual
               </div>
-              <div className="text-2xl font-black text-lime-400">
+              <div className="text-xl font-black text-sky-400">
+                {user.points?.annual ?? 0}
+              </div>
+            </div>
+
+            <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl px-3.5 py-2 text-center">
+              <div className="text-[10px] uppercase font-bold text-zinc-400">
+                Canjeables
+              </div>
+              <div className="text-xl font-black text-lime-400">
                 {user.points?.redeemable ?? 0}
               </div>
             </div>
@@ -278,30 +679,20 @@ export default function ClientView({
           </div>
         </div>
 
-        {/* Alertas de saldo pendiente o saldo a favor */}
-        {(user.membership?.balanceDue || 0) > 0 && (
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-2xl p-3 text-xs text-amber-200 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+        {/* Aviso amigable si todavía no completó celular o correo */}
+        {(!user.phone || !user.email) && (
+          <div className="bg-sky-500/10 border border-sky-400/30 rounded-2xl p-3 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Tenés un saldo pendiente de{" "}
-              <strong>
-                ${user.membership.balanceDue.toLocaleString("es-AR")}
-              </strong>{" "}
-              de tu cuota actual.
+              Completá tu celular y correo en <strong>Mi Perfil</strong> para
+              recuperar tu cuenta y recibir avisos si ganás un premio.
             </span>
-          </div>
-        )}
-
-        {(user.membership?.creditBalance || 0) > 0 && (
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-2xl p-3 text-xs text-sky-200 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>
-              Tenés un saldo a favor de{" "}
-              <strong>
-                ${user.membership.creditBalance.toLocaleString("es-AR")}
-              </strong>{" "}
-              para tu próxima cuota.
-            </span>
+            <button
+              type="button"
+              onClick={() => setTab("perfil")}
+              className="bg-sky-400 text-zinc-950 font-black text-[11px] px-3 py-1.5 rounded-xl cursor-pointer"
+            >
+              Completar ahora
+            </button>
           </div>
         )}
 
@@ -344,11 +735,14 @@ export default function ClientView({
               </button>
             );
           })}
+          <div className="pt-1 border-t border-zinc-800 flex justify-center">
+            <InstallAppButton logoUrl={logoUrl} />
+          </div>
         </div>
       )}
 
       {/* Pestañas escritorio */}
-      <div className="hidden md:grid md:grid-cols-5 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="hidden md:grid md:grid-cols-6 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS_SOCIO.map((t) => {
           const Icon = t.icon;
           return (
@@ -356,14 +750,14 @@ export default function ClientView({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 tab === t.id
                   ? "bg-lime-400 text-zinc-950"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span>{t.label}</span>
+              <span className="truncate">{t.label}</span>
             </button>
           );
         })}
@@ -374,18 +768,29 @@ export default function ClientView({
          ========================================================= */}
       {tab === "rutinas" && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-white text-base">
               Tus Rutinas Activas ({routines.length})
             </h3>
-            <button
-              type="button"
-              onClick={() => setMostrarConstructor(!mostrarConstructor)}
-              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              {mostrarConstructor ? "Cerrar Constructor" : "Armar Mi Rutina"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRequestModal(true)}
+                className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>Pedir Rutina a un Profe</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMostrarConstructor(!mostrarConstructor)}
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {mostrarConstructor ? "Cerrar Constructor" : "Armar Mi Rutina"}
+              </button>
+            </div>
           </div>
 
           {mostrarConstructor && (
@@ -398,10 +803,27 @@ export default function ClientView({
           )}
 
           {routines.length === 0 ? (
-            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-400">
-              Todavía no tenés rutinas asignadas. Podés pedirle una a los
-              profesores en sala o armar la tuya tocando{" "}
-              <strong>Armar Mi Rutina</strong>.
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 text-center space-y-3">
+              <p className="text-xs text-zinc-400">
+                Todavía no tenés rutinas asignadas. Podés pedirle una a tu
+                profesor favorito o armar la tuya ahora mismo.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRequestModal(true)}
+                  className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4" /> Pedir Rutina a un Profe
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMostrarConstructor(true)}
+                  className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Armar Mi Rutina
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -410,13 +832,37 @@ export default function ClientView({
                   key={rut._id}
                   className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
                 >
-                  <div>
-                    <div className="font-black text-white text-base">
-                      {rut.title}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 mb-1">
+                        {obtenerEtiquetaCreador(rut)}
+                      </div>
+                      <div className="font-black text-white text-base">
+                        {rut.title}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {rut.exercises?.length || 0} ejercicios · Tocá la foto
+                        para ver la máquina en grande
+                      </div>
                     </div>
-                    <div className="text-[11px] text-zinc-400">
-                      {rut.exercises?.length || 0} ejercicios · Tocá la foto
-                      para ver la máquina en grande
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => abrirEditarRutina(rut)}
+                        className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-400 cursor-pointer"
+                        title="Editar rutina"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarRutina(rut)}
+                        className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-red-400 text-zinc-400 hover:text-red-400 cursor-pointer"
+                        title="Eliminar rutina"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -556,7 +1002,7 @@ export default function ClientView({
                 Clases del {selectedDate.split("-").reverse().join("/")}
               </div>
               <h3 className="font-black text-white text-base mt-0.5">
-                Reservá tu lugar (+15 pts por clase)
+                Reservá tu lugar (+{pointsClassBooking} pts por clase)
               </h3>
             </div>
 
@@ -607,7 +1053,9 @@ export default function ClientView({
                             : "bg-lime-400 hover:bg-lime-300 text-zinc-950"
                         }`}
                       >
-                        {yaReserve ? "Cancelar reserva" : "Reservar (+15 pts)"}
+                        {yaReserve
+                          ? "Cancelar reserva"
+                          : `Reservar (+${pointsClassBooking} pts)`}
                       </button>
                     </div>
                   );
@@ -619,70 +1067,18 @@ export default function ClientView({
       )}
 
       {/* =========================================================
-          PESTAÑA 3: COMUNIDAD (24 HS)
+          PESTAÑA 3: COMUNIDAD UNIFICADA (24 HS)
          ========================================================= */}
       {tab === "comunidad" && (
-        <div className="max-w-2xl mx-auto space-y-4">
-          <form
-            onSubmit={handleCrearPost}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
-          >
-            <textarea
-              rows={2}
-              value={postContent}
-              onChange={(e) => setPostContent(e.target.value)}
-              placeholder="Compartí tu entrenamiento de hoy y sumá +20 puntos (se borra solo en 24 hs)..."
-              className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl p-3 text-sm outline-none resize-none"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-lime-400 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl cursor-pointer">
-                <ImageIcon className="w-4 h-4" />
-                <span>{postImage ? postImage.name : "Subir Foto"}</span>
-                <input
-                  type="file"
-                  accept="image/*,.heic,.heif"
-                  className="hidden"
-                  onChange={(e) => setPostImage(e.target.files?.[0] || null)}
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={posting}
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
-              >
-                {posting ? "Publicando..." : "Publicar (+20 pts)"}
-              </button>
-            </div>
-          </form>
-
-          {posts.map((p) => (
-            <div
-              key={p._id}
-              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-2.5"
-            >
-              <div className="font-bold text-sm text-white">
-                {p.author?.name}
-              </div>
-              <p className="text-sm text-zinc-200">{p.content}</p>
-              {p.image?.url && (
-                <img
-                  src={p.image.url}
-                  alt="Post"
-                  className="w-full max-h-72 object-cover rounded-xl border border-zinc-800"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => handleClap(p._id)}
-                className="inline-flex items-center gap-1.5 text-xs bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-xl hover:text-lime-400 cursor-pointer"
-              >
-                <ThumbsUp className="w-3.5 h-3.5" /> Apoyar (
-                {p.claps?.length || 0})
-              </button>
-            </div>
-          ))}
-        </div>
+        <CommunityFeedPanel
+          user={user}
+          posts={posts}
+          pointsForPost={pointsCommunityPost}
+          annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+        />
       )}
 
       {/* =========================================================
@@ -690,6 +1086,29 @@ export default function ClientView({
          ========================================================= */}
       {tab === "ranking" && (
         <div className="space-y-4">
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-white">¿Cómo sumar puntos?</span>
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-lime-400 font-bold">
+                Cuota al día: +{pointsOnTimeRenewal} pts
+              </span>
+              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-amber-300 font-bold">
+                Reseña Google: +{pointsGoogleReview} pts
+              </span>
+              {pointsCommunityPost > 0 && (
+                <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-sky-300 font-bold">
+                  Post Comunidad: +{pointsCommunityPost} pts
+                </span>
+              )}
+              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-emerald-300 font-bold">
+                Clase reservada: +{pointsClassBooking} pts
+              </span>
+              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-pink-300 font-bold">
+                Historia IG: +{pointsIgStory} pts
+              </span>
+            </div>
+          </div>
+
           {(challengesData?.activeChallenges || []).map((ch) => (
             <div
               key={ch._id}
@@ -865,6 +1284,112 @@ export default function ClientView({
             >
               Enviar al Buzón
             </button>
+          </form>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 6: MI PERFIL (CELULAR, MAIL, FOTO Y CLAVE)
+         ========================================================= */}
+      {tab === "perfil" && (
+        <div className="max-w-xl mx-auto bg-zinc-900/85 border border-zinc-800 rounded-3xl p-6 space-y-5">
+          <div className="flex items-center gap-4">
+            <label
+              className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-lime-400 cursor-pointer shrink-0 group"
+              title="Cambiar foto de perfil"
+            >
+              <img
+                src={
+                  user.avatar?.url ||
+                  `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                    user.name,
+                  )}&background=a3e635&color=09090b&bold=true`
+                }
+                alt={user.name}
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white">
+                <Camera className="w-4 h-4" />
+              </span>
+              <input
+                type="file"
+                accept="image/*,.heic,.heif"
+                className="hidden"
+                onChange={onChangeAvatar}
+              />
+            </label>
+
+            <div>
+              <h3 className="font-black text-white text-lg">{user.name}</h3>
+              <div className="text-xs text-zinc-400">
+                DNI: <strong>{user.dni || "S/D"}</strong>
+              </div>
+              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-lime-400 mt-1 cursor-pointer hover:underline">
+                <Camera className="w-3.5 h-3.5" /> Cambiar foto de perfil
+                <input
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  className="hidden"
+                  onChange={onChangeAvatar}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="bg-sky-500/10 border border-sky-400/30 rounded-2xl p-3.5 text-xs text-sky-200 leading-relaxed">
+            Completá tu celular y correo para poder recuperar tu cuenta y
+            recibir avisos si ganás un premio.
+          </div>
+
+          <form onSubmit={handleGuardarPerfil} className="space-y-3 text-xs">
+            <div>
+              <label className="block text-zinc-400 mb-1">
+                Celular / WhatsApp
+              </label>
+              <input
+                type="text"
+                value={profileForm.phone}
+                onChange={(e) =>
+                  setProfileForm({ ...profileForm, phone: e.target.value })
+                }
+                placeholder="Ej: 3815123456"
+                className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-zinc-400 mb-1">
+                Correo electrónico
+              </label>
+              <input
+                type="email"
+                value={profileForm.email}
+                onChange={(e) =>
+                  setProfileForm({ ...profileForm, email: e.target.value })
+                }
+                placeholder="tuemail@ejemplo.com"
+                className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onOpenChangePassword}
+                className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" /> Cambiar Contraseña
+              </button>
+
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingProfile ? "Guardando..." : "Guardar Datos"}
+              </button>
+            </div>
           </form>
         </div>
       )}

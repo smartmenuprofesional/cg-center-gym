@@ -5,14 +5,14 @@ import {
   CheckCircle2,
   Dumbbell,
   Calendar,
-  Sparkles,
   ArrowRight,
   Flame,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import InstallAppButton from "./InstallAppButton";
 
-const DIAS_ORDENADOS = [
+const DIAS_SEMANA = [
   "Lunes",
   "Martes",
   "Miércoles",
@@ -20,6 +20,25 @@ const DIAS_ORDENADOS = [
   "Viernes",
   "Sábado",
 ];
+
+const normalizarTexto = (txt = "") =>
+  txt
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const horaAMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+const FORMATEAR_FECHA = (fechaStr) => {
+  if (!fechaStr) return "";
+  const [y, m, d] = fechaStr.split("-");
+  if (!y || !m || !d) return fechaStr;
+  return `${d}/${m}/${y}`;
+};
 
 const TEMAS = {
   lime: {
@@ -78,8 +97,8 @@ export default function PublicLanding({
     config?.heroSubtitle ||
     "Sala completa de musculación con instructores incluidos todo el día, clases grupales de Funcional, duchas equipadas y rutinas digitales con foto de cada máquina.";
   const address = config?.address || "Av. Roca 523 · San Miguel de Tucumán";
-  const weekdays = config?.gymHours?.weekdays || "06:00 a 00:00 hs";
-  const saturday = config?.gymHours?.saturday || "09:00 a 21:00 hs";
+  const weekdays = config?.hoursWeekdays || "06:00 a 00:00 hs";
+  const saturday = config?.hoursSaturday || "09:00 a 21:00 hs";
   const logoUrl = config?.logoUrl || "/logo-cg.png";
 
   const gallery =
@@ -103,28 +122,47 @@ export default function PublicLanding({
     return () => clearInterval(interval);
   }, [isCarousel, gallery.length]);
 
-  const ahora = new Date();
-  const banner = config?.banner;
-  const bannerVigente =
-    banner?.active &&
-    (!banner?.expiresAt || new Date(banner.expiresAt) > ahora);
+  const cartelesActivos = [
+    ...(config?.announcementBanner?.active && config?.announcementBanner?.title
+      ? [
+          {
+            _id: "legacy-banner",
+            type: config.announcementBanner.type || "lime",
+            badge: config.announcementBanner.badge,
+            title: config.announcementBanner.title,
+            subtitle: config.announcementBanner.subtitle,
+            price: "",
+            eventDate: "",
+            eventTime: "",
+          },
+        ]
+      : []),
+    ...(config?.specialClassPromo?.active && config?.specialClassPromo?.title
+      ? [
+          {
+            _id: "legacy-promo",
+            type: "amber",
+            badge: "Clase Especial",
+            title: config.specialClassPromo.title,
+            subtitle: config.specialClassPromo.schedule,
+            price: config.specialClassPromo.price,
+            eventDate: "",
+            eventTime: "",
+          },
+        ]
+      : []),
+    ...(config?.publicNotices || []),
+  ];
 
-  const specialNotice = config?.specialClassNotice;
-  const specialVigente =
-    specialNotice?.active &&
-    (!specialNotice?.expiresAt || new Date(specialNotice.expiresAt) > ahora);
+  const estiloCartel = (tipo) => {
+    if (tipo === "red") return "bg-red-500/15 border-red-500/40 text-red-200";
+    if (tipo === "amber")
+      return "bg-amber-400/15 border-amber-400/40 text-amber-200";
+    if (tipo === "sky") return "bg-sky-500/15 border-sky-400/40 text-sky-200";
+    return "bg-lime-400/15 border-lime-400/40 text-lime-200";
+  };
 
   const plans = config?.plans || [];
-
-  // Agrupar clases de Lunes a Sábado y ordenar cada día cronológicamente por hora
-  const grillaPorDia = DIAS_ORDENADOS.map((dia) => {
-    const clasesDelDia = publicClasses
-      .filter((c) => c.dayOfWeek === dia)
-      .sort((a, b) =>
-        (a.startTime || "00:00").localeCompare(b.startTime || "00:00"),
-      );
-    return { dia, clases: clasesDelDia };
-  });
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -147,40 +185,65 @@ export default function PublicLanding({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={user ? onGoPanel : onGoLogin}
-            className={`${tema.bg} ${tema.hoverBg} text-zinc-950 font-bold text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer`}
-          >
-            {user ? "Mi Panel" : "Ingresar"}
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <InstallAppButton logoUrl={logoUrl} />
+            <button
+              type="button"
+              onClick={user ? onGoPanel : onGoLogin}
+              className={`${tema.bg} ${tema.hoverBg} text-zinc-950 font-bold text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer`}
+            >
+              {user ? "Mi Panel" : "Ingresar"}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-8 space-y-12">
-        {/* Cartel dinámico de Feriados / Eventos (solo si está activo y no venció) */}
-        {bannerVigente && (
-          <div
-            className={`rounded-3xl p-5 border ${
-              banner.type === "closed"
-                ? "bg-red-500/15 border-red-500/40"
-                : `${tema.badge}`
-            }`}
-          >
-            <div className="text-xs font-bold uppercase tracking-wider">
-              {banner.badge}
-            </div>
-            <h2 className="text-lg sm:text-xl font-black text-white mt-1">
-              {banner.title}
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-300 mt-1">
-              {banner.description}
-            </p>
+        {/* Carteles y Eventos Activos */}
+        {cartelesActivos.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {cartelesActivos.map((item) => (
+              <div
+                key={item._id}
+                className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${estiloCartel(
+                  item.type,
+                )}`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.badge && (
+                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-black/20">
+                        {item.badge}
+                      </span>
+                    )}
+                    {(item.eventDate || item.eventTime) && (
+                      <span className="text-[11px] font-bold inline-flex items-center gap-1 bg-black/20 px-2.5 py-0.5 rounded-full">
+                        <Calendar className="w-3 h-3" />
+                        {item.eventDate ? FORMATEAR_FECHA(item.eventDate) : ""}
+                        {item.eventTime ? ` · ${item.eventTime} hs` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-black text-base text-white">
+                    {item.title}
+                  </div>
+                  {item.subtitle && (
+                    <div className="text-xs opacity-90">{item.subtitle}</div>
+                  )}
+                </div>
+
+                {item.price && (
+                  <div className="font-black text-sm bg-black/25 text-white px-3.5 py-1.5 rounded-xl shrink-0">
+                    {item.price}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
 
-        {/* Hero Principal + Carrusel */}
+        {/* Hero Principal + Carrusel Inteligente */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
           <div className="space-y-5">
             <span
@@ -288,36 +351,6 @@ export default function PublicLanding({
           </div>
         </section>
 
-        {/* Aviso Clase Especial (Stretching u otra actividad) */}
-        {specialVigente && (
-          <section
-            className={`bg-zinc-900/90 border ${tema.border} rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4`}
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className={`w-10 h-10 rounded-2xl flex items-center justify-center ${tema.badge}`}
-              >
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-bold text-white text-sm sm:text-base">
-                  {specialNotice.title}
-                </div>
-                <div className="text-xs text-zinc-400">
-                  {specialNotice.schedule}
-                </div>
-              </div>
-            </div>
-            <span
-              className={`text-xs font-bold px-3.5 py-1.5 rounded-xl border ${tema.badge}`}
-            >
-              {specialNotice.price
-                ? specialNotice.price
-                : "Incluido en tu pase"}
-            </span>
-          </section>
-        )}
-
         {/* Planes y Aranceles */}
         {plans.length > 0 && (
           <section className="space-y-4">
@@ -326,8 +359,8 @@ export default function PublicLanding({
                 Planes y Abonos
               </h2>
               <p className="text-xs text-zinc-400">
-                Pagando tu cuota al día sumás +100 puntos automáticos para
-                canjear premios.
+                Sumá puntos entrenando, reservando clases y participando en la
+                comunidad para canjear premios.
               </p>
             </div>
 
@@ -347,85 +380,90 @@ export default function PublicLanding({
                   <div className={`text-2xl font-black ${tema.text}`}>
                     {plan.price}
                   </div>
-                  <div className="text-xs text-zinc-400 flex items-center gap-1.5">
-                    <CheckCircle2
-                      className={`w-3.5 h-3.5 ${tema.text} shrink-0`}
-                    />
-                    <span>{plan.subtitle}</span>
-                  </div>
+                  {(plan.detail || plan.subtitle) && (
+                    <div className="text-xs text-zinc-400 flex items-center gap-1.5">
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${tema.text} shrink-0`}
+                      />
+                      <span>{plan.detail || plan.subtitle}</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           </section>
         )}
 
-        {/* CALENDARIO SEMANAL DE CLASES (LUNES A SÁBADO ORDENADO POR HORA) */}
+        {/* Calendario Semanal en Columnas */}
         {publicClasses.length > 0 && (
           <section className="space-y-4">
-            <div>
-              <h2 className="text-2xl font-black text-white flex items-center gap-2">
-                <Calendar className={`w-5 h-5 ${tema.text}`} /> Calendario
-                Semanal de Clases
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Grilla organizada de Lunes a Sábado por horario.
-              </p>
-            </div>
+            <h2 className="text-2xl font-black text-white flex items-center gap-2">
+              <Calendar className={`w-5 h-5 ${tema.text}`} /> Horarios de Clases
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
+              {DIAS_SEMANA.map((dia) => {
+                const clasesDelDia = publicClasses
+                  .filter(
+                    (c) =>
+                      normalizarTexto(c.dayOfWeek) === normalizarTexto(dia),
+                  )
+                  .sort(
+                    (a, b) =>
+                      horaAMinutos(a.startTime) - horaAMinutos(b.startTime),
+                  );
 
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-3xl overflow-hidden divide-y divide-zinc-800">
-              {grillaPorDia.map(({ dia, clases }) => (
-                <div
-                  key={dia}
-                  className="grid grid-cols-1 md:grid-cols-12 items-stretch"
-                >
-                  {/* Fila/Columna del Día */}
-                  <div className="md:col-span-3 bg-zinc-950/80 px-5 py-4 flex items-center justify-between md:justify-start border-b md:border-b-0 md:border-r border-zinc-800">
-                    <span
-                      className={`font-black text-sm uppercase tracking-wider ${tema.text}`}
-                    >
-                      {dia}
-                    </span>
-                    <span className="md:hidden text-[11px] text-zinc-500">
-                      {clases.length} {clases.length === 1 ? "clase" : "clases"}
-                    </span>
-                  </div>
-
-                  {/* Columnas de Clases ordenadas cronológicamente por hora */}
-                  <div className="md:col-span-9 p-3.5 flex flex-wrap gap-2.5 items-center">
-                    {clases.length === 0 ? (
-                      <span className="text-xs text-zinc-500 px-2">
-                        Sala de musculación libre todo el día
+                return (
+                  <div
+                    key={dia}
+                    className="bg-zinc-900/85 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
+                  >
+                    <div className="bg-zinc-950 border-b border-zinc-800 px-3.5 py-2.5 flex items-center justify-between">
+                      <span
+                        className={`font-black text-xs uppercase tracking-wider ${tema.text}`}
+                      >
+                        {dia}
                       </span>
-                    ) : (
-                      clases.map((cls) => (
-                        <div
-                          key={cls._id}
-                          className="bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-2xl px-4 py-2.5 flex items-center gap-3"
-                        >
+                      <span className="text-[11px] font-bold text-zinc-500">
+                        {clasesDelDia.length}
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 space-y-2.5">
+                      {clasesDelDia.length === 0 ? (
+                        <div className="text-[11px] text-zinc-500 text-center py-6 px-2">
+                          Musculación libre
+                        </div>
+                      ) : (
+                        clasesDelDia.map((cls) => (
                           <div
-                            className={`text-xs font-black px-2.5 py-1 rounded-lg ${tema.badge}`}
+                            key={cls._id}
+                            className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3 space-y-1"
                           >
-                            {cls.startTime} hs
-                          </div>
-                          <div>
-                            <div className="font-bold text-white text-sm flex items-center gap-2">
-                              <span>{cls.title}</span>
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-xs font-black ${tema.text}`}
+                              >
+                                {cls.startTime} hs
+                              </span>
                               {cls.price && (
-                                <span className="text-[10px] font-bold bg-amber-400/15 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-full">
+                                <span className="text-[10px] font-bold bg-sky-500/15 text-sky-400 px-1.5 py-0.5 rounded-md">
                                   {cls.price}
                                 </span>
                               )}
                             </div>
+                            <div className="font-bold text-white text-sm leading-snug">
+                              {cls.title}
+                            </div>
                             <div className="text-[11px] text-zinc-400">
-                              {cls.trainer?.name || "Staff CG"}
+                              Profe: {cls.trainer?.name || "Staff CG"}
                             </div>
                           </div>
-                        </div>
-                      ))
-                    )}
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

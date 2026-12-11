@@ -61,7 +61,6 @@ const limiterRegistro = crearRateLimiter({
 
 const normalizarDni = (valor) => String(valor || "").replace(/\D/g, "");
 
-// Sesión persistente de 180 días para ingreso directo desde el celular
 const generarToken = (id) =>
   jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "180d" });
 
@@ -83,18 +82,25 @@ router.post("/login", limiterLogin, async (req, res) => {
 
     let user = null;
     if (rawIdentifier.includes("@")) {
-      user = await User.findOne({ email: rawIdentifier.toLowerCase() });
+      user = await User.findOne({
+        email: rawIdentifier.toLowerCase(),
+      }).populate("assignedTrainer", "name positionTitle avatar");
     } else {
       const dniLimpio = normalizarDni(rawIdentifier);
       if (dniLimpio.length >= 6) {
-        user = await User.findOne({ dni: dniLimpio });
+        user = await User.findOne({ dni: dniLimpio }).populate(
+          "assignedTrainer",
+          "name positionTitle avatar",
+        );
       }
       if (!user) {
-        user = await User.findOne({ email: rawIdentifier.toLowerCase() });
+        user = await User.findOne({
+          email: rawIdentifier.toLowerCase(),
+        }).populate("assignedTrainer", "name positionTitle avatar");
       }
     }
 
-    if (!user) {
+    if (!user || user.isDeleted) {
       return res
         .status(401)
         .json({ error: "DNI/correo o contraseña incorrectos." });
@@ -160,6 +166,7 @@ router.post("/register", limiterRegistro, async (req, res) => {
       .toLowerCase()
       .slice(0, 100);
     const password = String(req.body.password || "");
+    const acceptedTerms = req.body.acceptedTerms !== false;
 
     if (!name || name.length < 3) {
       return res
@@ -176,8 +183,16 @@ router.post("/register", limiterRegistro, async (req, res) => {
         .status(400)
         .json({ error: "Elegí una contraseña de al menos 4 caracteres." });
     }
+    if (!acceptedTerms) {
+      return res.status(400).json({
+        error: "Debés aceptar las Bases y Condiciones para registrarte.",
+      });
+    }
 
-    const existeDni = await User.findOne({ dni: dniLimpio });
+    const existeDni = await User.findOne({
+      dni: dniLimpio,
+      isDeleted: { $ne: true },
+    });
     if (existeDni) {
       return res.status(400).json({
         error:
@@ -188,7 +203,10 @@ router.post("/register", limiterRegistro, async (req, res) => {
     }
 
     if (emailRaw) {
-      const existeEmail = await User.findOne({ email: emailRaw });
+      const existeEmail = await User.findOne({
+        email: emailRaw,
+        isDeleted: { $ne: true },
+      });
       if (existeEmail) {
         return res
           .status(400)
@@ -207,11 +225,7 @@ router.post("/register", limiterRegistro, async (req, res) => {
       password: passwordHash,
       role: "client",
       approvalStatus: "pending",
-      membership: {
-        status: "due",
-        plan: "Pase Libre Mensual",
-        graceClassesUsed: 0,
-      },
+      acceptedTermsAt: new Date(),
     });
 
     res.status(201).json({
@@ -268,14 +282,26 @@ router.put("/change-password", protect, async (req, res) => {
 // GET /api/auth/me & GET /api/auth/users
 // =========================================================
 router.get("/me", protect, async (req, res) => {
-  res.json({ ok: true, user: req.user });
+  try {
+    const user = await User.findById(req.user._id)
+      .select("-password")
+      .populate("assignedTrainer", "name positionTitle avatar");
+    res.json({ ok: true, user });
+  } catch (error) {
+    res.json({ ok: true, user: req.user });
+  }
 });
 
 router.get("/users", protect, async (req, res) => {
   try {
     const filtro =
-      req.user.role === "superadmin" ? {} : { role: { $ne: "superadmin" } };
-    const users = await User.find(filtro).select("-password").sort({ name: 1 });
+      req.user.role === "superadmin"
+        ? { isDeleted: { $ne: true } }
+        : { role: { $ne: "superadmin" }, isDeleted: { $ne: true } };
+    const users = await User.find(filtro)
+      .select("-password")
+      .populate("assignedTrainer", "name positionTitle avatar")
+      .sort({ name: 1 });
     res.json({ ok: true, users });
   } catch (error) {
     res.status(500).json({ error: "Error al cargar usuarios." });

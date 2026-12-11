@@ -2,14 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import {
   Send,
   Trash2,
-  Eraser,
   MessageCircle,
   Image as ImageIcon,
   BellRing,
   X,
   CheckCircle2,
 } from "lucide-react";
-import ConfirmModal from "./ConfirmModal";
 import api from "../services/api";
 
 const ETIQUETA_ROL = {
@@ -33,13 +31,14 @@ export default function StaffChatPanel({
   const [imageFile, setImageFile] = useState(null);
   const [isPopup, setIsPopup] = useState(false);
   const [sending, setSending] = useState(false);
-  const [confirmModal, setConfirmModal] = useState(null);
   const messagesEndRef = useRef(null);
 
+  // Lista limpia de compañeros de equipo (excluye clientes, superadmin y al propio usuario)
   const contactos = staffList.filter(
     (u) => u._id !== user._id && !["client", "superadmin"].includes(u.role),
   );
 
+  // Seleccionar primer contacto automáticamente si no hay ninguno elegido
   useEffect(() => {
     if (!selectedPeerId && contactos.length > 0) {
       const adminUser = contactos.find((c) => c.role === "admin");
@@ -49,6 +48,7 @@ export default function StaffChatPanel({
 
   const contactoActivo = contactos.find((c) => c._id === selectedPeerId);
 
+  // Detectar si hay un Mensaje Pop-up pendiente dirigido al usuario actual
   const popupPendiente = !isAdmin
     ? messages.find(
         (m) =>
@@ -58,6 +58,7 @@ export default function StaffChatPanel({
       )
     : null;
 
+  // Filtrar mensajes exclusivos de la conversación 1 a 1 con contactoActivo
   const conversacionActual = messages.filter((m) => {
     if (!selectedPeerId) return false;
     const senderId = m.sender?._id || m.sender;
@@ -95,7 +96,9 @@ export default function StaffChatPanel({
       setImageFile(null);
       setIsPopup(false);
       notificar(
-        isAdmin && isPopup ? "Aviso urgente enviado" : "Mensaje enviado",
+        isAdmin && isPopup
+          ? "Aviso Pop-up enviado (se borrará apenas lo lea)"
+          : "Mensaje enviado",
       );
       onRefresh();
     } catch (err) {
@@ -105,22 +108,21 @@ export default function StaffChatPanel({
     }
   };
 
-  const ejecutarBorradoChat = async () => {
-    if (!contactoActivo || !confirmModal) return;
-    const modo = confirmModal.mode;
-    setConfirmModal(null);
+  const handleVaciarChatAdmin = async () => {
+    if (!contactoActivo) return;
+    if (
+      !window.confirm(
+        `¿Borrar a 0 toda la conversación con ${contactoActivo.name}? Se eliminará tanto para vos como para ${contactoActivo.name}.`,
+      )
+    )
+      return;
 
     try {
-      if (modo === "admin") {
-        await api.post(`/ops/staff-chat/clear/${contactoActivo._id}`);
-        notificar(`Chat con ${contactoActivo.name} vaciado a 0`);
-      } else {
-        await api.post(`/ops/staff-chat/clear-mine/${contactoActivo._id}`);
-        notificar("Tu vista del chat quedó limpia");
-      }
+      await api.post(`/ops/staff-chat/clear/${contactoActivo._id}`);
+      notificar(`Chat con ${contactoActivo.name} borrado a 0`);
       onRefresh();
     } catch {
-      notificar("No se pudo limpiar la conversación");
+      notificar("No se pudo vaciar el chat");
     }
   };
 
@@ -129,43 +131,25 @@ export default function StaffChatPanel({
       await api.post(`/ops/staff-chat/${msgId}/dismiss-popup`);
       onRefresh();
     } catch {
-      notificar("Error al cerrar el aviso");
+      notificar("Error al cerrar el mensaje");
     }
   };
 
   return (
     <>
-      <ConfirmModal
-        open={Boolean(confirmModal)}
-        title={
-          confirmModal?.mode === "admin"
-            ? "Vaciar chat a 0 para ambos"
-            : "Limpiar mi pantalla de chat"
-        }
-        message={
-          confirmModal?.mode === "admin"
-            ? `¿Querés vaciar toda la conversación con ${contactoActivo?.name}? Se eliminará tanto para vos como para ${contactoActivo?.name}.`
-            : `¿Querés dejar en blanco tu vista del chat con ${
-                contactoActivo?.role === "admin"
-                  ? "Administración"
-                  : contactoActivo?.name
-              }? A la otra persona no se le borrarán sus mensajes.`
-        }
-        confirmText={
-          confirmModal?.mode === "admin" ? "Vaciar a 0" : "Limpiar mi chat"
-        }
-        variant={confirmModal?.mode === "admin" ? "danger" : "primary"}
-        onConfirm={ejecutarBorradoChat}
-        onCancel={() => setConfirmModal(null)}
-      />
-
+      {/* MODAL POP-UP AUTOMÁTICO PARA EMPLEADOS (SE BORRA AL LEERLO) */}
       {popupPendiente && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-zinc-900 border-2 border-amber-400 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-2.5 text-amber-400">
-              <BellRing className="w-6 h-6 animate-bounce shrink-0" />
-              <div className="text-xs font-black uppercase tracking-wider">
-                Aviso Urgente de Administración
+              <BellRing className="w-6 h-6 animate-bounce" />
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider">
+                  Aviso Urgente de Administración · CG Center Gym
+                </div>
+                <div className="text-xs text-zinc-400">
+                  Este mensaje se eliminará automáticamente al cerrarlo
+                </div>
               </div>
             </div>
 
@@ -179,7 +163,7 @@ export default function StaffChatPanel({
               <img
                 src={popupPendiente.image.url}
                 alt="Adjunto"
-                className="w-full max-h-72 object-contain rounded-xl border border-zinc-800 bg-zinc-950"
+                className="w-full max-h-64 object-contain rounded-xl border border-zinc-800 bg-zinc-950"
               />
             )}
 
@@ -188,7 +172,7 @@ export default function StaffChatPanel({
               onClick={() => handleCerrarPopup(popupPendiente._id)}
               className="w-full bg-amber-400 hover:bg-amber-300 text-zinc-950 font-black text-sm py-3 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4" /> Entendido
+              <CheckCircle2 className="w-4 h-4" /> Entendido (Cerrar y borrar)
             </button>
           </div>
         </div>
@@ -202,12 +186,15 @@ export default function StaffChatPanel({
               Chat Interno Privado · CG Center Gym
             </h3>
             <p className="text-xs text-zinc-400">
-              Comunicación directa 1 a 1 entre el equipo de trabajo.
+              {isAdmin
+                ? "Conversaciones 1 a 1 con el equipo de Av. Roca 523. Podés enviar imágenes, mensajes pop-up o vaciar el chat a 0 cuando quieras."
+                : "Los chats con Administración duran 24 hs · Entre compañeros duran 1 semana."}
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 min-h-[460px]">
+          {/* COLUMNA IZQUIERDA: LISTA DE EMPLEADOS ACTIVOS */}
           <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-zinc-800 bg-zinc-950/60 p-3 space-y-1.5">
             <div className="text-[11px] font-bold uppercase text-zinc-500 px-2 pb-1">
               Equipo CG Center ({contactos.length})
@@ -257,10 +244,12 @@ export default function StaffChatPanel({
             })}
           </div>
 
+          {/* COLUMNA DERECHA: CONVERSACIÓN A ANCHO COMPLETO */}
           <div className="md:col-span-8 flex flex-col bg-zinc-950/30">
             {contactoActivo ? (
               <>
-                <div className="px-4 py-3 border-b border-zinc-800 bg-zinc-900/70 flex flex-wrap items-center justify-between gap-2">
+                {/* Cabecera del chat 1 a 1 */}
+                <div className="px-4 py-3 border-b border-zinc-800 bg-zinc-900/70 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-white text-sm">
                       {contactoActivo.role === "admin"
@@ -269,31 +258,26 @@ export default function StaffChatPanel({
                     </div>
                     <div className="text-[11px] text-zinc-400">
                       {ETIQUETA_ROL[contactoActivo.role] || contactoActivo.role}
+                      {!isAdmin &&
+                        (contactoActivo.role === "admin"
+                          ? " · Tus mensajes duran 24 hs"
+                          : " · Chat entre compañeros dura 7 días")}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => setConfirmModal({ mode: "mine" })}
-                      className="inline-flex items-center gap-1.5 bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs px-3 py-1.5 rounded-xl cursor-pointer"
+                      onClick={handleVaciarChatAdmin}
+                      className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer"
+                      title="Borrar toda la conversación para ambos"
                     >
-                      <Eraser className="w-3.5 h-3.5 text-lime-400" /> Limpiar
-                      mi chat
+                      <Trash2 className="w-3.5 h-3.5" /> Vaciar chat a 0
                     </button>
-
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmModal({ mode: "admin" })}
-                        className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Vaciar chat a 0
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
 
+                {/* Hilo de burbujas */}
                 <div className="flex-1 p-4 space-y-3 max-h-[340px] overflow-y-auto">
                   {conversacionActual.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-zinc-500 py-12 text-center">
@@ -334,12 +318,12 @@ export default function StaffChatPanel({
                                     title: "Imagen compartida en chat",
                                   })
                                 }
-                                className="block rounded-xl overflow-hidden border border-black/20 bg-black/15 cursor-pointer"
+                                className="block rounded-xl overflow-hidden border border-black/20 cursor-pointer"
                               >
                                 <img
                                   src={m.image.url}
                                   alt="Adjunto"
-                                  className="max-h-64 max-w-full w-auto h-auto object-contain mx-auto"
+                                  className="max-h-52 object-cover"
                                 />
                               </button>
                             )}
@@ -363,6 +347,7 @@ export default function StaffChatPanel({
                   <div ref={messagesEndRef} />
                 </div>
 
+                {/* Caja de envío con foto y opción Pop-up para Admin */}
                 <form
                   onSubmit={handleEnviar}
                   className="p-3 border-t border-zinc-800 bg-zinc-900/70 space-y-2"
@@ -377,7 +362,7 @@ export default function StaffChatPanel({
                           className="accent-amber-400"
                         />
                         <BellRing className="w-3.5 h-3.5" />
-                        Enviar como Aviso Urgente (Pop-up)
+                        Enviar como Mensaje Pop-up (se borra apenas lo lea)
                       </label>
                     </div>
                   )}

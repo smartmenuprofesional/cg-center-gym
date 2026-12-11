@@ -7,7 +7,7 @@ const run = async () => {
   try {
     await connectDB();
 
-    const SUPER_EMAIL = "soporte@cgcenter.com"; // Cambialo por tu correo personal
+    const SUPER_EMAIL = "soporte5693@cgcenter.com"; // Cambialo por tu correo personal
     const SUPER_PASS = "CGMaster2026!"; // Cambialo por tu contraseña secreta
 
     const salt = await bcrypt.genSalt(10);

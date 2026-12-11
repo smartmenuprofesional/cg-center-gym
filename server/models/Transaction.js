@@ -4,13 +4,7 @@ const transactionSchema = new mongoose.Schema(
   {
     type: {
       type: String,
-      enum: [
-        "membership",
-        "membership_partial",
-        "product_sale",
-        "point_redeem",
-        "promo_bonus",
-      ],
+      enum: ["product_sale", "point_redeem", "promo_bonus"],
       required: true,
     },
     client: {
@@ -28,10 +22,10 @@ const transactionSchema = new mongoose.Schema(
       ref: "Product",
       default: null,
     },
+    quantity: { type: Number, default: 1, min: 1 },
     description: { type: String, required: true },
     amountARS: { type: Number, default: 0 },
     pointsDelta: { type: Number, default: 0 },
-    onTimeBonus: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

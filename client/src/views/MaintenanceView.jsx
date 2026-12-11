@@ -72,15 +72,6 @@ export default function MaintenanceView({
     }
   };
 
-  const handleClap = async (postId) => {
-    try {
-      await api.put(`/community/posts/${postId}/clap`);
-      onRefresh();
-    } catch {
-      notificar("Error al apoyar publicación");
-    }
-  };
-
   const TABS_MANT = [
     { id: "sala", label: "Cuidado de Sala", icon: Wrench },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
@@ -278,34 +269,14 @@ export default function MaintenanceView({
       )}
 
       {tab === "comunidad" && (
-        <div className="max-w-2xl mx-auto space-y-4">
-          {posts.map((p) => (
-            <div
-              key={p._id}
-              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-2.5"
-            >
-              <div className="font-bold text-sm text-white">
-                {p.author?.name}
-              </div>
-              <p className="text-sm text-zinc-200">{p.content}</p>
-              {p.image?.url && (
-                <img
-                  src={p.image.url}
-                  alt="Post"
-                  className="w-full max-h-72 object-cover rounded-xl border border-zinc-800"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => handleClap(p._id)}
-                className="inline-flex items-center gap-1.5 text-xs bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-xl hover:text-lime-400 cursor-pointer"
-              >
-                <ThumbsUp className="w-3.5 h-3.5" /> Apoyar (
-                {p.claps?.length || 0})
-              </button>
-            </div>
-          ))}
-        </div>
+        <CommunityFeedPanel
+          user={user}
+          posts={posts}
+          canCreate={false}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+        />
       )}
     </div>
   );

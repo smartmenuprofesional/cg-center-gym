@@ -4,6 +4,7 @@ const Post = require("../models/Post");
 const Message = require("../models/Message");
 const User = require("../models/User");
 const SiteConfig = require("../models/SiteConfig");
+const Transaction = require("../models/Transaction");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
 const { subirImagenCloudinary } = require("../config/cloudinary");
 
@@ -16,18 +17,31 @@ const upload = multer({
 const HORAS_24_MS = 24 * 60 * 60 * 1000;
 
 // =========================================================
-// RANKING DE SOCIOS
+// RANKING ANUAL DE SOCIOS
 // =========================================================
 router.get("/ranking", protect, async (req, res) => {
   try {
-    const ranking = await User.find({ role: "client" })
-      .select("name avatar points membership.plan")
-      .sort({ "points.annual": -1, "points.monthly": -1 })
-      .limit(50);
+    const [config, ranking] = await Promise.all([
+      SiteConfig.findOne({ key: "main" }).lean(),
+      User.find({
+        role: "client",
+        approvalStatus: { $ne: "pending" },
+        isDeleted: { $ne: true },
+      })
+        .select("name avatar points")
+        .sort({ "points.annual": -1, "points.total": -1, name: 1 })
+        .limit(50),
+    ]);
 
-    res.json({ ok: true, ranking });
+    res.json({
+      ok: true,
+      annualRankingStarted: Boolean(config?.annualRankingStarted),
+      annualRankingStartedAt: config?.annualRankingStartedAt || null,
+      communityPostPoints: config?.pointsConfig?.communityPost ?? 20,
+      ranking,
+    });
   } catch (error) {
-    res.status(500).json({ error: "Error al cargar el ranking." });
+    res.status(500).json({ error: "Error al cargar el ranking anual." });
   }
 });
 
@@ -77,9 +91,11 @@ router.post("/posts", protect, upload.single("imagen"), async (req, res) => {
     });
 
     if (req.user.role === "client") {
-      const cfg = await SiteConfig.findOne({ key: "main" });
-      const ptsPost = cfg?.pointsConfig?.communityPost ?? 20;
-      if (ptsPost > 0) {
+      const cfg = await SiteConfig.findOne({ key: "main" }).lean();
+      const rankingIniciado = Boolean(cfg?.annualRankingStarted);
+      const ptsPost = Number(cfg?.pointsConfig?.communityPost ?? 20);
+
+      if (rankingIniciado && ptsPost > 0) {
         await User.findByIdAndUpdate(req.user._id, {
           $inc: {
             "points.weekly": ptsPost,
@@ -88,6 +104,15 @@ router.post("/posts", protect, upload.single("imagen"), async (req, res) => {
             "points.redeemable": ptsPost,
             "points.total": ptsPost,
           },
+        });
+
+        await Transaction.create({
+          type: "promo_bonus",
+          client: req.user._id,
+          staff: req.user._id,
+          description: `Publicación en Comunidad (+${ptsPost} pts)`,
+          amountARS: 0,
+          pointsDelta: ptsPost,
         });
       }
     }
@@ -167,13 +192,28 @@ router.get("/messages", protect, async (req, res) => {
               { $or: [{ sender: req.user._id }, { recipients: req.user._id }] },
             ],
           }
-        : {
-            targetRole: { $ne: "direct" },
-            $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
-          };
+        : req.user.role === "trainer"
+          ? {
+              targetRole: { $ne: "direct" },
+              $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
+              $and: [
+                {
+                  $or: [
+                    { recipients: req.user._id },
+                    { targetRole: "trainer" },
+                    { targetRole: "all" },
+                  ],
+                },
+              ],
+            }
+          : {
+              targetRole: { $ne: "direct" },
+              $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
+            };
 
     const messages = await Message.find(filtro)
       .populate("sender", "name role dni")
+      .populate("recipients", "name role")
       .populate("replies.sender", "name role")
       .sort({ createdAt: -1 })
       .limit(50);
@@ -186,7 +226,7 @@ router.get("/messages", protect, async (req, res) => {
 
 router.post("/messages", protect, async (req, res) => {
   try {
-    const { body, targetRole } = req.body;
+    const { body, targetRole, recipientId } = req.body;
     if (!body || !body.trim()) {
       return res.status(400).json({ error: "Escribí tu consulta." });
     }
@@ -194,6 +234,7 @@ router.post("/messages", protect, async (req, res) => {
     const msg = await Message.create({
       sender: req.user._id,
       targetRole: targetRole || "employee",
+      recipients: recipientId ? [recipientId] : [],
       body: body.trim(),
       expiresAt: new Date(Date.now() + HORAS_24_MS),
     });
@@ -240,11 +281,14 @@ router.get(
   authorizeRoles("admin", "superadmin", "employee", "maintenance", "trainer"),
   async (req, res) => {
     try {
-      const users = await User.find({ role: { $ne: "superadmin" } })
+      const users = await User.find({
+        role: { $ne: "superadmin" },
+        isDeleted: { $ne: true },
+      })
         .select("-password")
         .populate({
           path: "assignedTrainer",
-          select: "name",
+          select: "name positionTitle",
           strictPopulate: false,
         })
         .sort({ role: 1, name: 1 });
@@ -261,18 +305,30 @@ router.put(
   authorizeRoles("admin", "superadmin", "employee"),
   async (req, res) => {
     try {
-      const { status, plan, addPoints, assignedTrainer, role } = req.body;
+      const { addPoints, assignedTrainer, role, phone, email, name } = req.body;
       const update = {};
 
-      if (status) update["membership.status"] = status;
-      if (plan) update["membership.plan"] = plan;
       if (assignedTrainer !== undefined)
         update.assignedTrainer = assignedTrainer || null;
       if (role && ["admin", "superadmin"].includes(req.user.role))
         update.role = role;
+      if (phone !== undefined) update.phone = String(phone).trim();
+      if (email !== undefined && String(email).trim())
+        update.email = String(email).trim().toLowerCase();
+      if (name !== undefined && String(name).trim())
+        update.name = String(name).trim();
+
+      const cfg = await SiteConfig.findOne({ key: "main" }).lean();
+      const rankingIniciado = Boolean(cfg?.annualRankingStarted);
 
       const query = { $set: update };
       if (addPoints && Number(addPoints) !== 0) {
+        if (!rankingIniciado) {
+          return res.status(400).json({
+            error:
+              "El Ranking Anual aún no inició. Administración debe dar el OK primero.",
+          });
+        }
         const pts = Number(addPoints);
         query.$inc = {
           "points.weekly": pts,
@@ -286,6 +342,17 @@ router.put(
       const updatedUser = await User.findByIdAndUpdate(req.params.id, query, {
         new: true,
       }).select("-password");
+
+      if (rankingIniciado && addPoints && Number(addPoints) > 0) {
+        await Transaction.create({
+          type: "promo_bonus",
+          client: req.params.id,
+          staff: req.user._id,
+          description: `Ajuste manual de puntos (+${Number(addPoints)} pts)`,
+          amountARS: 0,
+          pointsDelta: Number(addPoints),
+        });
+      }
 
       res.json({ ok: true, user: updatedUser });
     } catch (error) {

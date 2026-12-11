@@ -1,6 +1,223 @@
 @import "tailwindcss";
 
 /* =========================================================
+   BLINDAJE HEX/RGB PARA SAFARI iOS (iPhone iOS 15/16)
+   Evita problemas de renderizado con oklch() de Tailwind v4
+   ========================================================= */
+html,
+body {
+  background-color: #09090b;
+  color: #f4f4f5;
+}
+
+.bg-zinc-950 {
+  background-color: #09090b;
+}
+.bg-zinc-950\/95 {
+  background-color: rgba(9, 9, 11, 0.95);
+}
+.bg-zinc-950\/90 {
+  background-color: rgba(9, 9, 11, 0.9);
+}
+.bg-zinc-950\/85 {
+  background-color: rgba(9, 9, 11, 0.85);
+}
+.bg-zinc-950\/80 {
+  background-color: rgba(9, 9, 11, 0.8);
+}
+.bg-zinc-950\/60 {
+  background-color: rgba(9, 9, 11, 0.6);
+}
+.bg-zinc-950\/40 {
+  background-color: rgba(9, 9, 11, 0.4);
+}
+
+.bg-zinc-900 {
+  background-color: #18181b;
+}
+.bg-zinc-900\/95 {
+  background-color: rgba(24, 24, 27, 0.95);
+}
+.bg-zinc-900\/90 {
+  background-color: rgba(24, 24, 27, 0.9);
+}
+.bg-zinc-900\/85 {
+  background-color: rgba(24, 24, 27, 0.85);
+}
+.bg-zinc-900\/80 {
+  background-color: rgba(24, 24, 27, 0.8);
+}
+.bg-zinc-900\/75 {
+  background-color: rgba(24, 24, 27, 0.75);
+}
+.bg-zinc-900\/70 {
+  background-color: rgba(24, 24, 27, 0.7);
+}
+
+.bg-zinc-800 {
+  background-color: #27272a;
+}
+
+.border-zinc-900 {
+  border-color: #18181b;
+}
+.border-zinc-800 {
+  border-color: #27272a;
+}
+.border-zinc-700 {
+  border-color: #3f3f46;
+}
+
+.text-white {
+  color: #ffffff;
+}
+.text-zinc-100 {
+  color: #f4f4f5;
+}
+.text-zinc-200 {
+  color: #e4e4e7;
+}
+.text-zinc-300 {
+  color: #d4d4d8;
+}
+.text-zinc-400 {
+  color: #a1a1aa;
+}
+.text-zinc-500 {
+  color: #71717a;
+}
+
+/* =========================================================
+   TEMAS DE ACENTO CONFIGURABLES DESDE SOPORTE MASTER
+   ========================================================= */
+/* 1. Verde Lima CG (Por defecto) */
+.bg-lime-400 {
+  background-color: #a3e635;
+}
+.hover\:bg-lime-300:hover {
+  background-color: #bef264;
+}
+.text-lime-400 {
+  color: #a3e635;
+}
+.text-lime-300 {
+  color: #bef264;
+}
+.border-lime-400 {
+  border-color: #a3e635;
+}
+.border-lime-400\/60 {
+  border-color: rgba(163, 230, 53, 0.6);
+}
+.border-lime-400\/50 {
+  border-color: rgba(163, 230, 53, 0.5);
+}
+.border-lime-400\/40 {
+  border-color: rgba(163, 230, 53, 0.4);
+}
+.border-lime-400\/30 {
+  border-color: rgba(163, 230, 53, 0.3);
+}
+.bg-lime-400\/10 {
+  background-color: rgba(163, 230, 53, 0.1);
+}
+.bg-lime-400\/15 {
+  background-color: rgba(163, 230, 53, 0.15);
+}
+
+/* 2. Azul Cielo (sky) */
+html[data-accent="sky"] .bg-lime-400 {
+  background-color: #38bdf8 !important;
+}
+html[data-accent="sky"] .hover\:bg-lime-300:hover {
+  background-color: #7dd3fc !important;
+}
+html[data-accent="sky"] .text-lime-400,
+html[data-accent="sky"] .text-lime-300 {
+  color: #38bdf8 !important;
+}
+html[data-accent="sky"] .border-lime-400,
+html[data-accent="sky"] .border-lime-400\/60,
+html[data-accent="sky"] .border-lime-400\/50,
+html[data-accent="sky"] .border-lime-400\/40,
+html[data-accent="sky"] .border-lime-400\/30 {
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+html[data-accent="sky"] .bg-lime-400\/10,
+html[data-accent="sky"] .bg-lime-400\/15 {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+}
+
+/* 3. Dorado / Ámbar (amber) */
+html[data-accent="amber"] .bg-lime-400 {
+  background-color: #fbbf24 !important;
+}
+html[data-accent="amber"] .hover\:bg-lime-300:hover {
+  background-color: #fcd34d !important;
+}
+html[data-accent="amber"] .text-lime-400,
+html[data-accent="amber"] .text-lime-300 {
+  color: #fbbf24 !important;
+}
+html[data-accent="amber"] .border-lime-400,
+html[data-accent="amber"] .border-lime-400\/60,
+html[data-accent="amber"] .border-lime-400\/50,
+html[data-accent="amber"] .border-lime-400\/40,
+html[data-accent="amber"] .border-lime-400\/30 {
+  border-color: rgba(251, 191, 36, 0.45) !important;
+}
+html[data-accent="amber"] .bg-lime-400\/10,
+html[data-accent="amber"] .bg-lime-400\/15 {
+  background-color: rgba(251, 191, 36, 0.14) !important;
+}
+
+/* 4. Verde Esmeralda (emerald) */
+html[data-accent="emerald"] .bg-lime-400 {
+  background-color: #34d399 !important;
+}
+html[data-accent="emerald"] .hover\:bg-lime-300:hover {
+  background-color: #6ee7b7 !important;
+}
+html[data-accent="emerald"] .text-lime-400,
+html[data-accent="emerald"] .text-lime-300 {
+  color: #34d399 !important;
+}
+html[data-accent="emerald"] .border-lime-400,
+html[data-accent="emerald"] .border-lime-400\/60,
+html[data-accent="emerald"] .border-lime-400\/50,
+html[data-accent="emerald"] .border-lime-400\/40,
+html[data-accent="emerald"] .border-lime-400\/30 {
+  border-color: rgba(52, 211, 153, 0.45) !important;
+}
+html[data-accent="emerald"] .bg-lime-400\/10,
+html[data-accent="emerald"] .bg-lime-400\/15 {
+  background-color: rgba(52, 211, 153, 0.14) !important;
+}
+
+/* 5. Rojo / Coral (rose) */
+html[data-accent="rose"] .bg-lime-400 {
+  background-color: #fb7185 !important;
+}
+html[data-accent="rose"] .hover\:bg-lime-300:hover {
+  background-color: #fda4af !important;
+}
+html[data-accent="rose"] .text-lime-400,
+html[data-accent="rose"] .text-lime-300 {
+  color: #fb7185 !important;
+}
+html[data-accent="rose"] .border-lime-400,
+html[data-accent="rose"] .border-lime-400\/60,
+html[data-accent="rose"] .border-lime-400\/50,
+html[data-accent="rose"] .border-lime-400\/40,
+html[data-accent="rose"] .border-lime-400\/30 {
+  border-color: rgba(251, 113, 133, 0.45) !important;
+}
+html[data-accent="rose"] .bg-lime-400\/10,
+html[data-accent="rose"] .bg-lime-400\/15 {
+  background-color: rgba(251, 113, 133, 0.14) !important;
+}
+
+/* =========================================================
    MODO CLARO ESTÉTICO: AZUL CELESTE Y GRIS CLARO SUAVE
    ========================================================= */
 html.theme-light,

@@ -34,10 +34,17 @@ const userSchema = new mongoose.Schema(
       enum: ["pending", "approved", "rejected"],
       default: "approved",
     },
+    assignedTrainer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     positionTitle: { type: String, default: "" },
     permissions: {
       canCreateRoutines: { type: Boolean, default: false },
       canGivePoints: { type: Boolean, default: false },
+      canManageStock: { type: Boolean, default: false },
+      canRegisterClients: { type: Boolean, default: false },
     },
     workSchedule: {
       days: {
@@ -47,16 +54,6 @@ const userSchema = new mongoose.Schema(
       startTime: { type: String, default: "06:00" },
       endTime: { type: String, default: "23:59" },
       shiftLabel: { type: String, default: "" },
-    },
-    membership: {
-      status: { type: String, enum: ["active", "due"], default: "due" },
-      plan: { type: String, default: "Pase Libre Mensual" },
-      planPrice: { type: Number, default: 45000 },
-      paidAmount: { type: Number, default: 0 },
-      balanceDue: { type: Number, default: 0 },
-      creditBalance: { type: Number, default: 0 }, // Saldo a favor si paga de más
-      dueDate: { type: Date, default: null },
-      graceClassesUsed: { type: Number, default: 0 },
     },
     points: {
       weekly: { type: Number, default: 0 },
@@ -77,18 +74,14 @@ const userSchema = new mongoose.Schema(
         count: { type: Number, default: 0 },
       },
     },
-    renewalHistory: [
-      {
-        paidAt: Date,
-        year: Number,
-        month: Number,
-        plan: String,
-        amount: Number,
-        isPartial: { type: Boolean, default: false },
-        onTime: Boolean,
-        pointsAwarded: Number,
-      },
-    ],
+    // Aceptación de Bases y Condiciones Legales
+    acceptedTermsAt: { type: Date, default: null },
+    // Resguardo histórico en caso de eliminación del perfil
+    isDeleted: { type: Boolean, default: false },
+    backupDni: { type: String, default: "" },
+    backupEmail: { type: String, default: "" },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: String, default: "" },
   },
   { timestamps: true },
 );

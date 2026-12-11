@@ -9,6 +9,9 @@ import {
   Mail,
   Clock,
   CheckCircle2,
+  FileText,
+  X,
+  ShieldCheck,
 } from "lucide-react";
 import api from "../services/api";
 
@@ -17,6 +20,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [solicitudEnviada, setSolicitudEnviada] = useState("");
+  const [showTermsModal, setShowTermsModal] = useState(false);
 
   // Login híbrido (DNI o Correo)
   const [loginForm, setLoginForm] = useState({
@@ -24,13 +28,14 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
     password: "",
   });
 
-  // Registro con DNI obligatorio
+  // Registro con DNI obligatorio y Bases y Condiciones
   const [regForm, setRegForm] = useState({
     name: "",
     dni: "",
     phone: "",
     email: "",
     password: "",
+    acceptedTerms: false,
     website: "", // Trampa invisible anti-bots
   });
 
@@ -49,7 +54,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
     } catch (err) {
       setError(
         err.response?.data?.error ||
-          "No se pudo iniciar sesión. Verificá tu DNI/correo y contraseña.",
+          "No se pudo conectar con el servidor. Verificá que el backend esté encendido.",
       );
     } finally {
       setLoading(false);
@@ -59,12 +64,16 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
   const handleRegister = async (e) => {
     e.preventDefault();
     setError("");
+    if (!regForm.acceptedTerms) {
+      setError("Debés aceptar las Bases y Condiciones para continuar.");
+      return;
+    }
     setLoading(true);
     try {
       const { data } = await api.post("/auth/register", regForm);
       setSolicitudEnviada(
         data.message ||
-          "¡Solicitud enviada! Avisá en recepción para que aprueben tu ingreso con tu DNI.",
+          "¡Solicitud enviada! Avisá en recepción de Av. Roca 523 para que aprueben tu ingreso con tu DNI.",
       );
       setRegForm({
         name: "",
@@ -72,6 +81,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
         phone: "",
         email: "",
         password: "",
+        acceptedTerms: false,
         website: "",
       });
     } catch (err) {
@@ -98,24 +108,105 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
         setLoading(false);
         return;
       } catch (err) {
-        if (err.code === "ERR_NETWORK" || !err.response) {
-          setError("No se pudo conectar con el servidor en el puerto 5000.");
+        if (!err.response) {
+          setError("No hay conexión con el servidor (puerto 5000).");
           setLoading(false);
           return;
         }
       }
     }
 
-    // Si ninguno respondió con clave 123456, completar el formulario para probar manualmente
-    setLoginForm({ identifier: lista[0] || "", password: "" });
     setError(
-      `No se pudo entrar automáticamente con ${lista[0]} (clave 123456). Probá escribiendo su contraseña o revisá el correo en tu base.`,
+      "No coincidió el correo o la clave de acceso rápido. Verificá que hayas ejecutado el seed.",
     );
     setLoading(false);
   };
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center px-4 py-8">
+      {/* MODAL BASES Y CONDICIONES */}
+      {showTermsModal && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2 text-lime-400">
+                <ShieldCheck className="w-5 h-5" />
+                <h3 className="font-black text-white text-base">
+                  Bases y Condiciones · CG Center Gym
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(false)}
+                className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto pr-1 space-y-3 text-xs text-zinc-300 leading-relaxed">
+              <div>
+                <strong className="text-white block">
+                  1. Solicitud de Alta e Identificación
+                </strong>
+                El registro digital genera una solicitud de socio sujeta a
+                validación presencial o por canal oficial de CG Center Gym (Av.
+                Roca 523, San Miguel de Tucumán) junto con el abono del plan
+                elegido.
+              </div>
+              <div>
+                <strong className="text-white block">
+                  2. Aptitud Física y Responsabilidad Personal
+                </strong>
+                El socio declara encontrarse en condiciones físicas y de salud
+                aptas para la práctica de musculación y clases grupales,
+                comprometiéndose a presentar certificado de apto médico cuando
+                la administración lo solicite.
+              </div>
+              <div>
+                <strong className="text-white block">
+                  3. Normas de Convivencia e Higiene en Sala
+                </strong>
+                Es obligatorio el uso de toalla personal durante el
+                entrenamiento, calzado deportivo cerrado y el ordenamiento de
+                discos, barras y mancuernas al finalizar cada ejercicio.
+              </div>
+              <div>
+                <strong className="text-white block">
+                  4. Programa de Puntos, Ranking y Premios
+                </strong>
+                Los puntos obtenidos por compras, participación en comunidad o
+                promociones son personales, intransferibles, sin valor en dinero
+                en efectivo y se rigen por las condiciones vigentes publicadas
+                por Administración.
+              </div>
+              <div>
+                <strong className="text-white block">
+                  5. Protección de Datos Personales
+                </strong>
+                Los datos aportados (nombre, apellido, DNI, teléfono y correo)
+                se resguardan confidencialmente conforme a la Ley 25.326 y se
+                utilizan únicamente para la gestión interna de socios y rutinas
+                del gimnasio.
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-zinc-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegForm((prev) => ({ ...prev, acceptedTerms: true }));
+                  setShowTermsModal(false);
+                }}
+                className="w-full bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-xs py-3 rounded-xl cursor-pointer"
+              >
+                Aceptar Bases y Condiciones
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="w-full max-w-md space-y-5">
         {onBackHome && (
           <button
@@ -138,8 +229,8 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
               CG CENTER <span className="text-lime-400">GYM</span>
             </h1>
             <p className="text-xs text-zinc-400">
-              {config?.address || "Av. Roca 523"} · Clientes con DNI · Equipo
-              con Correo
+              {config?.address || "Av. Roca 523 · San Miguel de Tucumán"} ·
+              Ingreso con DNI o Correo
             </p>
           </div>
 
@@ -211,7 +302,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
             >
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">
-                  DNI (socios) o Correo electrónico (equipo)
+                  Número de DNI (o Correo electrónico)
                 </label>
                 <div className="relative">
                   <CreditCard className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
@@ -220,7 +311,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
                     name="cg_login_id"
                     autoComplete="off"
                     required
-                    placeholder="Ej: 35123456 o correo@cgcenter.com"
+                    placeholder="Ej: 35123456"
                     value={loginForm.identifier}
                     onChange={(e) =>
                       setLoginForm({ ...loginForm, identifier: e.target.value })
@@ -305,7 +396,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
                     DNI (sin puntos) *
                   </label>
                   <div className="relative">
-                    <CreditCard className="w-4 h-4 text-zinc-500 absolute left-3 top-3" />
+                    <CreditCard className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
                     <input
                       type="text"
                       inputMode="numeric"
@@ -330,7 +421,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
                     Teléfono / WhatsApp
                   </label>
                   <div className="relative">
-                    <Phone className="w-4 h-4 text-zinc-500 absolute left-3 top-3" />
+                    <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
                     <input
                       type="tel"
                       name="socio_tel"
@@ -387,18 +478,46 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
                 </div>
               </div>
 
+              {/* Aceptación obligatoria de Bases y Condiciones */}
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex items-start gap-2.5">
+                <input
+                  id="accept-terms-check"
+                  type="checkbox"
+                  checked={regForm.acceptedTerms}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, acceptedTerms: e.target.checked })
+                  }
+                  className="mt-0.5 w-4 h-4 accent-lime-400 rounded cursor-pointer shrink-0"
+                />
+                <label
+                  htmlFor="accept-terms-check"
+                  className="text-[11px] text-zinc-300 leading-snug cursor-pointer"
+                >
+                  Leí y acepto las{" "}
+                  <button
+                    type="button"
+                    onClick={() => setShowTermsModal(true)}
+                    className="text-lime-400 hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <FileText className="w-3 h-3 inline" />
+                    Bases y Condiciones
+                  </button>{" "}
+                  de CG Center Gym. *
+                </label>
+              </div>
+
               <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
                   Tu alta queda pendiente hasta que Recepción o Administración
-                  la aprueben.
+                  la aprueben en Av. Roca 523.
                 </span>
               </div>
 
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-sm py-3 rounded-2xl cursor-pointer"
+                disabled={loading || !regForm.acceptedTerms}
+                className="w-full bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black text-sm py-3 rounded-2xl cursor-pointer"
               >
                 {loading ? "Enviando solicitud..." : "Solicitar alta de socio"}
               </button>
@@ -415,15 +534,11 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
               {[
                 {
                   label: "CG Center Gym (Admin)",
-                  emails: [
-                    "admin@cgcenter.com",
-                    "maria@cgcenter.com",
-                    "cgcenter@cgcenter.com",
-                  ],
+                  emails: ["admin@cgcenter.com", "maria@cgcenter.com"],
                 },
                 {
                   label: "Prof. Micaela",
-                  emails: ["micaela@cgcenter.com", "mica@cgcenter.com"],
+                  emails: ["micaela@cgcenter.com"],
                 },
                 {
                   label: "Prof. Franco",
@@ -435,7 +550,7 @@ export default function LoginScreen({ config, onSuccess, onBackHome }) {
                 },
                 {
                   label: "Fernanda (Rec.)",
-                  emails: ["fernanda@cgcenter.com", "fer@cgcenter.com"],
+                  emails: ["fernanda@cgcenter.com"],
                 },
                 {
                   label: "Enzo (Rec.)",

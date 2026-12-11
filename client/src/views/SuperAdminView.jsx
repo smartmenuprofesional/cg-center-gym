@@ -10,25 +10,36 @@ import {
   Save,
   MessageCircle,
   Image as ImageIcon,
+  RotateCcw,
+  History,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
+import ConfirmModal from "../components/ConfirmModal";
 import api from "../services/api";
 
 export default function SuperAdminView({
   siteConfig,
   staffUsers = [],
-  auditData = { allChats: [], allPosts: [] },
+  auditData = { allChats: [], allPosts: [], rankingBackups: [] },
   onRefresh,
   onPreviewImage,
   notificar,
 }) {
   const [tab, setTab] = useState("auditoria");
+  const [expandedBackupId, setExpandedBackupId] = useState("");
+  const [restoringId, setRestoringId] = useState("");
+  const [confirmRestore, setConfirmRestore] = useState(null);
 
-  // Branding y textos públicos
+  // Branding, textos públicos, horarios y planes
   const [branding, setBranding] = useState({
     themeColor: "lime",
     heroTitle: "",
     heroSubtitle: "",
     address: "",
+    hoursWeekdays: "",
+    hoursSaturday: "",
+    plans: [],
   });
 
   // Galería carrusel
@@ -50,6 +61,9 @@ export default function SuperAdminView({
         heroTitle: siteConfig.heroTitle || "",
         heroSubtitle: siteConfig.heroSubtitle || "",
         address: siteConfig.address || "",
+        hoursWeekdays: siteConfig.hoursWeekdays || "06:00 a 00:00 hs",
+        hoursSaturday: siteConfig.hoursSaturday || "09:00 a 21:00 hs",
+        plans: siteConfig.plans || [],
       });
     }
     const adminUser = staffUsers.find((u) => u.role === "admin");
@@ -62,11 +76,40 @@ export default function SuperAdminView({
     }
   }, [siteConfig, staffUsers]);
 
+  const backups = auditData?.rankingBackups || siteConfig?.rankingBackups || [];
+  const backupsOrdenados = [...backups].reverse();
+
+  const handleRestaurarBackup = async (backup) => {
+    setConfirmRestore(null);
+    setRestoringId(backup._id);
+    try {
+      const { data } = await api.post(
+        `/ops/super/ranking-backups/${backup._id}/restore`,
+      );
+      notificar(
+        `¡Ranking restaurado con éxito para ${data.restoredCount || 0} socios!`,
+      );
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo restaurar el respaldo.",
+      );
+    } finally {
+      setRestoringId("");
+    }
+  };
+
+  const handleUpdatePlan = (idx, field, value) => {
+    const copia = [...(branding.plans || [])];
+    copia[idx] = { ...copia[idx], [field]: value };
+    setBranding({ ...branding, plans: copia });
+  };
+
   const handleGuardarBranding = async (e) => {
     e.preventDefault();
     try {
       await api.put("/catalog/public", branding);
-      notificar("Apariencia pública actualizada");
+      notificar("Apariencia pública y planes actualizados");
       onRefresh();
     } catch {
       notificar("Error al guardar branding");
@@ -130,18 +173,37 @@ export default function SuperAdminView({
 
   return (
     <div className="space-y-6">
+      <ConfirmModal
+        open={Boolean(confirmRestore)}
+        title="Restaurar respaldo de Ranking"
+        message={
+          confirmRestore
+            ? `¿Querés restaurar los puntos de ${confirmRestore.entries?.length || 0} socios tal como estaban el ${new Date(confirmRestore.createdAt).toLocaleString("es-AR")}? Esto reemplazará los puntajes actuales.`
+            : ""
+        }
+        confirmText="Sí, Restaurar Puntos"
+        variant="primary"
+        onConfirm={() => handleRestaurarBackup(confirmRestore)}
+        onCancel={() => setConfirmRestore(null)}
+      />
+
       <div className="bg-zinc-900/90 border border-sky-400/30 rounded-3xl p-5">
         <div className="text-xs font-bold uppercase text-sky-400 flex items-center gap-1.5">
           <Shield className="w-4 h-4" /> Consola Master · Soporte Técnico
         </div>
         <h2 className="text-xl font-black text-white mt-0.5">
-          Auditoría Completa, Branding y Respaldo
+          Auditoría Completa, Respaldos y Branding
         </h2>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {[
           { id: "auditoria", label: "Auditoría Chats & Muro", icon: Eye },
+          {
+            id: "respaldos",
+            label: `Respaldos Ranking (${backupsOrdenados.length})`,
+            icon: History,
+          },
           { id: "branding", label: "Branding & Carrusel", icon: Palette },
           { id: "recuperacion", label: "Acceso Admin", icon: KeyRound },
         ].map((t) => {
@@ -157,8 +219,8 @@ export default function SuperAdminView({
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span>{t.label}</span>
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t.label}</span>
             </button>
           );
         })}
@@ -264,16 +326,144 @@ export default function SuperAdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: BRANDING Y CARRUSEL DE PORTADA
+          PESTAÑA 2: RESPALDOS DE RANKING ANUAL Y RESTAURACIÓN
+         ========================================================= */}
+      {tab === "respaldos" && (
+        <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <History className="w-4 h-4 text-amber-400" /> Copias de Seguridad
+              del Ranking Anual
+            </h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Cada vez que Administración inicia o resetea a 0 la tabla anual,
+              se guarda una foto exacta de todos los puntos acá para poder
+              recuperarlos ante cualquier error.
+            </p>
+          </div>
+
+          {backupsOrdenados.length === 0 ? (
+            <div className="text-xs text-zinc-500 py-8 text-center bg-zinc-950 border border-zinc-800 rounded-2xl">
+              Todavía no se registró ningún reseteo ni respaldo del ranking.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {backupsOrdenados.map((bk) => {
+                const abierto = expandedBackupId === bk._id;
+                const sociosConPuntos = (bk.entries || []).filter(
+                  (e) => (e.annual || 0) > 0 || (e.redeemable || 0) > 0,
+                );
+
+                return (
+                  <div
+                    key={bk._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5 text-xs">
+                        <div className="font-black text-white text-sm">
+                          {bk.reason || "Respaldo de Ranking"}
+                        </div>
+                        <div className="text-zinc-400">
+                          Fecha:{" "}
+                          <strong className="text-zinc-200">
+                            {new Date(bk.createdAt).toLocaleString("es-AR")}
+                          </strong>{" "}
+                          · Ejecutado por:{" "}
+                          <strong className="text-sky-400">
+                            {bk.triggeredBy || "Administración"}
+                          </strong>{" "}
+                          · {bk.entries?.length || 0} socios (
+                          {sociosConPuntos.length} con puntos)
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedBackupId(abierto ? "" : bk._id)
+                          }
+                          className="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {abierto ? (
+                            <>
+                              <ChevronUp className="w-3.5 h-3.5" /> Ocultar
+                              listado
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="w-3.5 h-3.5" /> Ver
+                              listado
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={restoringId === bk._id}
+                          onClick={() => setConfirmRestore(bk)}
+                          className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-black px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          {restoringId === bk._id
+                            ? "Restaurando..."
+                            : "Restaurar este Ranking"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {abierto && (
+                      <div className="border-t border-zinc-800 pt-3 max-h-72 overflow-y-auto divide-y divide-zinc-900 text-xs">
+                        {(bk.entries || []).map((entry, idx) => (
+                          <div
+                            key={`${bk._id}-${idx}`}
+                            className="py-2 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <span className="text-zinc-500 font-bold mr-2">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-bold text-white">
+                                {entry.name}
+                              </span>
+                              {entry.dni && (
+                                <span className="text-zinc-500 ml-2">
+                                  DNI: {entry.dni}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="text-lime-400 font-black">
+                                Anual: {entry.annual || 0} pts
+                              </span>
+                              <span className="text-sky-400 font-bold">
+                                Canje: {entry.redeemable || 0} pts
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 3: BRANDING Y CARRUSEL DE PORTADA
          ========================================================= */}
       {tab === "branding" && (
         <div className="space-y-5">
           <form
             onSubmit={handleGuardarBranding}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
           >
             <h3 className="font-bold text-white text-sm">
-              Color Principal y Textos de Portada
+              Color Principal, Textos y Horarios de Portada
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -307,6 +497,32 @@ export default function SuperAdminView({
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
                 />
               </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Horario Lunes a Viernes
+                </label>
+                <input
+                  type="text"
+                  value={branding.hoursWeekdays}
+                  onChange={(e) =>
+                    setBranding({ ...branding, hoursWeekdays: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Horario Sábados
+                </label>
+                <input
+                  type="text"
+                  value={branding.hoursSaturday}
+                  onChange={(e) =>
+                    setBranding({ ...branding, hoursSaturday: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
+                />
+              </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs text-zinc-400 mb-1">
                   Título Hero
@@ -334,11 +550,51 @@ export default function SuperAdminView({
                 />
               </div>
             </div>
+
+            {(branding.plans || []).length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-zinc-800">
+                <div className="text-xs font-bold text-white">
+                  Planes y Aranceles del Inicio
+                </div>
+                {branding.plans.map((p, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-zinc-950 p-2.5 rounded-xl border border-zinc-800"
+                  >
+                    <input
+                      type="text"
+                      value={p.name || ""}
+                      onChange={(e) =>
+                        handleUpdatePlan(idx, "name", e.target.value)
+                      }
+                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={p.price || ""}
+                      onChange={(e) =>
+                        handleUpdatePlan(idx, "price", e.target.value)
+                      }
+                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-bold text-lime-400 outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={p.detail || p.subtitle || ""}
+                      onChange={(e) =>
+                        handleUpdatePlan(idx, "detail", e.target.value)
+                      }
+                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
             <button
               type="submit"
               className="bg-sky-400 text-zinc-950 font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5" /> Guardar Textos y Color
+              <Save className="w-3.5 h-3.5" /> Guardar Textos, Color y Planes
             </button>
           </form>
 
@@ -425,7 +681,7 @@ export default function SuperAdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 3: RECUPERACIÓN DE CUENTA ADMIN
+          PESTAÑA 4: RECUPERACIÓN DE CUENTA ADMIN
          ========================================================= */}
       {tab === "recuperacion" && (
         <form

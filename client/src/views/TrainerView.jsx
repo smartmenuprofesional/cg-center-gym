@@ -7,18 +7,18 @@ import {
   MessageSquare,
   Trash2,
   Eye,
-  ThumbsUp,
   Send,
-  Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
   Menu,
   X,
+  ClipboardList,
 } from "lucide-react";
 import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import StaffChatPanel from "../components/StaffChatPanel";
+import ConfirmModal from "../components/ConfirmModal";
 import api from "../services/api";
 
 const DIAS_POR_INDICE = [
@@ -70,6 +70,7 @@ const claseAplicaEnFecha = (cls, dateStr) => {
 
 export default function TrainerView({
   user,
+  siteConfig,
   machines = [],
   classes = [],
   routines = [],
@@ -83,6 +84,7 @@ export default function TrainerView({
 }) {
   const [tab, setTab] = useState("rutinas");
   const [menuMovil, setMenuMovil] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
 
   // Calendario mensual de clases
   const hoy = new Date();
@@ -90,16 +92,20 @@ export default function TrainerView({
   const [calMonth, setCalMonth] = useState(hoy.getMonth());
   const [selectedDate, setSelectedDate] = useState(toDateStr(hoy));
 
-  // Muro social 24 hs
-  const [postContent, setPostContent] = useState("");
-  const [postImage, setPostImage] = useState(null);
-  const [posting, setPosting] = useState(false);
-
   // Respuestas a consultas
   const [replyTexts, setReplyTexts] = useState({});
 
   const alumnos = staffUsers.filter(
     (u) => u.role === "client" && u.approvalStatus !== "pending",
+  );
+
+  // Solicitudes de rutinas enviadas a este profesor (o al staff en general)
+  const solicitudesRutina = messages.filter(
+    (m) =>
+      m.sender?.role === "client" &&
+      (m.body?.includes("Solicitud de rutina") ||
+        (m.recipient &&
+          String(m.recipient._id || m.recipient) === String(user._id))),
   );
 
   const handleSaveRoutine = async (payload) => {
@@ -112,44 +118,23 @@ export default function TrainerView({
     }
   };
 
-  const handleDeleteRoutine = async (id) => {
-    if (!window.confirm("¿Eliminar esta rutina?")) return;
-    try {
-      await api.delete(`/routines/${id}`);
-      notificar("Rutina eliminada");
-      onRefresh();
-    } catch {
-      notificar("No se pudo eliminar la rutina");
-    }
-  };
-
-  const handleCrearPost = async (e) => {
-    e.preventDefault();
-    if (!postContent.trim()) return;
-    setPosting(true);
-    try {
-      const fd = new FormData();
-      fd.append("content", postContent.trim());
-      if (postImage) fd.append("imagen", postImage);
-      await api.post("/community/posts", fd);
-      setPostContent("");
-      setPostImage(null);
-      notificar("Publicado en el muro (visible por 24 hs)");
-      onRefresh();
-    } catch {
-      notificar("Error al publicar");
-    } finally {
-      setPosting(false);
-    }
-  };
-
-  const handleClap = async (postId) => {
-    try {
-      await api.put(`/community/posts/${postId}/clap`);
-      onRefresh();
-    } catch {
-      notificar("Error al apoyar publicación");
-    }
+  const handleDeleteRoutine = (rut) => {
+    setConfirmState({
+      title: "Eliminar rutina",
+      message: `¿Querés eliminar "${rut.title}"?`,
+      confirmText: "Eliminar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/routines/${rut._id}`);
+          notificar("Rutina eliminada");
+          onRefresh();
+        } catch {
+          notificar("No se pudo eliminar la rutina");
+        }
+      },
+    });
   };
 
   const handleResponderConsulta = async (msgId) => {
@@ -158,14 +143,13 @@ export default function TrainerView({
     try {
       await api.post(`/community/messages/${msgId}/reply`, { body: texto });
       setReplyTexts((prev) => ({ ...prev, [msgId]: "" }));
-      notificar("Respuesta enviada");
+      notificar("Respuesta enviada al socio");
       onRefresh();
     } catch {
       notificar("Error al responder");
     }
   };
 
-  // Construcción de días del mes seleccionado
   const primerDiaMes = new Date(calYear, calMonth, 1).getDay();
   const totalDiasMes = new Date(calYear, calMonth + 1, 0).getDate();
   const celdasCalendario = [];
@@ -189,7 +173,14 @@ export default function TrainerView({
   const consultasSocios = messages.filter((m) => m.sender?.role === "client");
 
   const TABS_PROFE = [
-    { id: "rutinas", label: "Rutinas con Fotos", icon: Dumbbell },
+    {
+      id: "rutinas",
+      label:
+        solicitudesRutina.length > 0
+          ? `Rutinas (${solicitudesRutina.length} ped.)`
+          : "Rutinas con Fotos",
+      icon: Dumbbell,
+    },
     { id: "clases", label: "Calendario de Clases", icon: Calendar },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
     { id: "comunidad", label: "Comunidad (24 hs)", icon: Users },
@@ -197,7 +188,7 @@ export default function TrainerView({
       id: "consultas",
       label:
         consultasSocios.length > 0
-          ? `Consultas (${consultasSocios.length})`
+          ? `Pedidos & Consultas (${consultasSocios.length})`
           : "Consultas",
       icon: MessageSquare,
     },
@@ -205,6 +196,16 @@ export default function TrainerView({
 
   return (
     <div className="space-y-5">
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+
       <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
         <div>
           <div className="text-xs font-bold uppercase text-lime-400">
@@ -266,17 +267,50 @@ export default function TrainerView({
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span>{t.label}</span>
+              <span className="truncate">{t.label}</span>
             </button>
           );
         })}
       </div>
 
       {/* =========================================================
-          PESTAÑA 1: RUTINAS CON FOTOS DE MÁQUINAS
+          PESTAÑA 1: SOLICITUDES RECIBIDAS + RUTINAS CON FOTOS
          ========================================================= */}
       {tab === "rutinas" && (
         <div className="space-y-6">
+          {/* Pedidos de rutina enviados por socios a este profesor */}
+          {solicitudesRutina.length > 0 && (
+            <div className="bg-sky-500/10 border border-sky-400/40 rounded-2xl p-4 space-y-3">
+              <div className="text-xs font-black uppercase text-sky-300 flex items-center gap-1.5">
+                <ClipboardList className="w-4 h-4" /> Pedidos de Rutina de
+                Socios ({solicitudesRutina.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {solicitudesRutina.map((sol) => (
+                  <div
+                    key={sol._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-white">
+                        {sol.sender?.name || "Socio"}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        {new Date(sol.createdAt).toLocaleDateString("es-AR")}
+                      </span>
+                    </div>
+                    <p className="text-zinc-300">{sol.body}</p>
+                    {sol.replies?.length > 0 && (
+                      <div className="text-[11px] text-emerald-400 font-bold">
+                        ✓ Respondido: {sol.replies[sol.replies.length - 1].body}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <MachineRoutineBuilder
             machines={machines}
             students={alumnos}
@@ -305,6 +339,9 @@ export default function TrainerView({
                       <div>
                         <div className="text-xs font-bold text-lime-400">
                           Socio: {rut.client?.name || "Alumno"}
+                          {rut.createdBy?.name
+                            ? ` · Armada por: Prof. ${rut.createdBy.name}`
+                            : ""}
                         </div>
                         <div className="font-bold text-white text-sm">
                           {rut.title}
@@ -312,7 +349,7 @@ export default function TrainerView({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleDeleteRoutine(rut._id)}
+                        onClick={() => handleDeleteRoutine(rut)}
                         className="p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -371,7 +408,6 @@ export default function TrainerView({
          ========================================================= */}
       {tab === "clases" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Calendario Mensual */}
           <div className="lg:col-span-6 bg-zinc-900/85 border border-zinc-800 rounded-3xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <button
@@ -441,7 +477,6 @@ export default function TrainerView({
             </div>
           </div>
 
-          {/* Listado de Clases e Inscriptos de la Fecha Elegida */}
           <div className="lg:col-span-6 bg-zinc-900/85 border border-zinc-800 rounded-3xl p-5 space-y-4">
             <div>
               <div className="text-xs font-bold uppercase text-lime-400">
@@ -525,79 +560,27 @@ export default function TrainerView({
       )}
 
       {/* =========================================================
-          PESTAÑA 4: COMUNIDAD (24 HS)
+          PESTAÑA 4: COMUNIDAD UNIFICADA (24 HS)
          ========================================================= */}
       {tab === "comunidad" && (
-        <div className="max-w-2xl mx-auto space-y-4">
-          <form
-            onSubmit={handleCrearPost}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
-          >
-            <textarea
-              rows={2}
-              value={postContent}
-              onChange={(e) => setPostContent(e.target.value)}
-              placeholder="Compartí un tip de entrenamiento o foto de la clase (dura 24 hs)..."
-              className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl p-3 text-sm outline-none resize-none"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-lime-400 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl cursor-pointer">
-                <ImageIcon className="w-4 h-4" />
-                <span>{postImage ? postImage.name : "Subir Foto"}</span>
-                <input
-                  type="file"
-                  accept="image/*,.heic,.heif"
-                  className="hidden"
-                  onChange={(e) => setPostImage(e.target.files?.[0] || null)}
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={posting}
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
-              >
-                {posting ? "Publicando..." : "Publicar"}
-              </button>
-            </div>
-          </form>
-
-          {posts.map((p) => (
-            <div
-              key={p._id}
-              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-2.5"
-            >
-              <div className="font-bold text-sm text-white">
-                {p.author?.name}
-              </div>
-              <p className="text-sm text-zinc-200">{p.content}</p>
-              {p.image?.url && (
-                <img
-                  src={p.image.url}
-                  alt="Post"
-                  className="w-full max-h-72 object-cover rounded-xl border border-zinc-800"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => handleClap(p._id)}
-                className="inline-flex items-center gap-1.5 text-xs bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-xl hover:text-lime-400 cursor-pointer"
-              >
-                <ThumbsUp className="w-3.5 h-3.5" /> Apoyar (
-                {p.claps?.length || 0})
-              </button>
-            </div>
-          ))}
-        </div>
+        <CommunityFeedPanel
+          user={user}
+          posts={posts}
+          pointsForPost={siteConfig?.pointsConfig?.communityPost ?? 20}
+          annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+        />
       )}
 
       {/* =========================================================
-          PESTAÑA 5: CONSULTAS DE SOCIOS
+          PESTAÑA 5: CONSULTAS Y PEDIDOS DE SOCIOS
          ========================================================= */}
       {tab === "consultas" && (
         <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
           <h3 className="font-bold text-white text-base">
-            Consultas de Socios (24 hs)
+            Pedidos de Rutina y Consultas de Socios
           </h3>
           {consultasSocios.length === 0 ? (
             <div className="text-xs text-zinc-500">
@@ -609,8 +592,13 @@ export default function TrainerView({
                 key={m._id}
                 className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-2"
               >
-                <div className="font-bold text-xs text-lime-400">
-                  {m.sender?.name}
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-lime-400">
+                    {m.sender?.name}
+                  </span>
+                  <span className="text-zinc-500 text-[11px]">
+                    {new Date(m.createdAt).toLocaleString("es-AR")}
+                  </span>
                 </div>
                 <p className="text-sm text-zinc-200">{m.body}</p>
                 {m.replies?.map((r, i) => (
@@ -628,7 +616,7 @@ export default function TrainerView({
                     onChange={(e) =>
                       setReplyTexts({ ...replyTexts, [m._id]: e.target.value })
                     }
-                    placeholder="Responder..."
+                    placeholder="Responder al socio..."
                     className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
                   />
                   <button
