@@ -825,6 +825,7 @@ export default function EmployeeView({
         <CommunityFeedPanel
           user={user}
           posts={posts}
+          communityAds={siteConfig?.communityAds || []}
           pointsForPost={siteConfig?.pointsConfig?.communityPost ?? 20}
           annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
           onRefresh={onRefresh}

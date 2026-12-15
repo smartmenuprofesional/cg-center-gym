@@ -24,6 +24,7 @@ const TAREAS_DIARIAS = [
 
 export default function MaintenanceView({
   user,
+  siteConfig,
   machines = [],
   staffUsers = [],
   posts = [],
@@ -272,6 +273,7 @@ export default function MaintenanceView({
         <CommunityFeedPanel
           user={user}
           posts={posts}
+          communityAds={siteConfig?.communityAds || []}
           canCreate={false}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}

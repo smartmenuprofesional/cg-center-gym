@@ -2643,6 +2643,88 @@ export default function AdminView({
                 />
               </div>
             </div>
+            {/* GESTIÓN DE 4 ANUNCIOS EN COMUNIDAD */}
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <div>
+                <h3 className="font-bold text-white text-sm">
+                  Publicidad en Comunidad (4 espacios)
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Subí hasta 4 imágenes promocionales. Se muestran en el muro
+                  como anuncios patrocinados externos.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                {[1, 2, 3, 4].map((slot) => {
+                  const actual = (siteConfig?.communityAds || []).find(
+                    (a) => a.slot === slot,
+                  );
+                  return (
+                    <div
+                      key={slot}
+                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2.5 flex flex-col justify-between"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-zinc-300">
+                          Espacio #{slot}
+                        </span>
+                        {actual?.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.delete(`/ops/community-ads/${slot}`);
+                              notificar(`Anuncio #${slot} quitado`);
+                              onRefresh();
+                            }}
+                            className="text-red-400 hover:underline text-[11px] cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+
+                      {actual?.imageUrl ? (
+                        <img
+                          src={actual.imageUrl}
+                          alt={`Espacio ${slot}`}
+                          className="w-full h-28 object-cover rounded-lg border border-zinc-800"
+                        />
+                      ) : (
+                        <div className="w-full h-28 rounded-lg border border-dashed border-zinc-800 flex items-center justify-center text-zinc-500 text-[11px]">
+                          Sin imagen
+                        </div>
+                      )}
+
+                      <label className="w-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold py-2 px-3 rounded-lg text-center cursor-pointer block">
+                        {actual?.imageUrl ? "Cambiar Imagen" : "+ Subir Imagen"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              const fd = new FormData();
+                              fd.append("imagen", file);
+                              await api.post(`/ops/community-ads/${slot}`, fd);
+                              notificar(`¡Anuncio #${slot} actualizado!`);
+                              onRefresh();
+                            } catch (err) {
+                              notificar(
+                                err.response?.data?.error ||
+                                  "Error al subir anuncio",
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             <button
               type="submit"
@@ -2840,6 +2922,7 @@ export default function AdminView({
         <CommunityFeedPanel
           user={user}
           posts={posts}
+          communityAds={siteConfig?.communityAds || []}
           pointsForPost={pointsForm.communityPost}
           annualRankingStarted={rankingAnualIniciado}
           canCreate={true}

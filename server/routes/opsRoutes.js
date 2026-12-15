@@ -1884,4 +1884,87 @@ router.post(
   },
 );
 
+// =========================================================
+// 8. PUBLICIDAD EXTERNA EN COMUNIDAD (HASTA 4 ESPACIOS)
+// =========================================================
+router.post(
+  "/community-ads/:slot",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  upload.single("imagen"),
+  async (req, res) => {
+    try {
+      const slot = Number(req.params.slot);
+      if (![1, 2, 3, 4].includes(slot)) {
+        return res.status(400).json({ error: "Espacio inválido (1 a 4)." });
+      }
+      if (!req.file) {
+        return res.status(400).json({ error: "Seleccioná una imagen." });
+      }
+
+      let config = await SiteConfig.findOne({ key: "main" });
+      if (!config) config = await SiteConfig.create({ key: "main" });
+
+      const anterior = (config.communityAds || []).find(
+        (ad) => ad.slot === slot,
+      );
+      if (anterior?.publicId) {
+        await cloudinary.uploader.destroy(anterior.publicId).catch(() => {});
+      }
+
+      const uploaded = await subirImagenCloudinary(
+        req.file.buffer,
+        "publicidad",
+      );
+
+      const filtrados = (config.communityAds || []).filter(
+        (ad) => ad.slot !== slot,
+      );
+      filtrados.push({
+        slot,
+        imageUrl: uploaded.secure_url,
+        publicId: uploaded.public_id,
+        linkUrl: (req.body.linkUrl || "").trim(),
+      });
+
+      config.communityAds = filtrados.sort((a, b) => a.slot - b.slot);
+      await config.save();
+
+      res.json({ ok: true, communityAds: config.communityAds });
+    } catch (err) {
+      console.error("Error subiendo anuncio:", err);
+      res.status(500).json({ error: "No se pudo guardar el anuncio." });
+    }
+  },
+);
+
+router.delete(
+  "/community-ads/:slot",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const slot = Number(req.params.slot);
+      const config = await SiteConfig.findOne({ key: "main" });
+      if (!config) return res.json({ ok: true, communityAds: [] });
+
+      const anterior = (config.communityAds || []).find(
+        (ad) => ad.slot === slot,
+      );
+      if (anterior?.publicId) {
+        await cloudinary.uploader.destroy(anterior.publicId).catch(() => {});
+      }
+
+      config.communityAds = (config.communityAds || []).filter(
+        (ad) => ad.slot !== slot,
+      );
+      await config.save();
+
+      res.json({ ok: true, communityAds: config.communityAds });
+    } catch {
+      res.status(500).json({ error: "No se pudo eliminar el anuncio." });
+    }
+  },
+);
+
 module.exports = router;

@@ -69,6 +69,15 @@ const siteConfigSchema = new mongoose.Schema(
         expiresAt: { type: Date, default: null },
       },
     ],
+    // Espacios de publicidad externa en Comunidad (1 a 4)
+    communityAds: [
+      {
+        slot: { type: Number, required: true },
+        imageUrl: { type: String, required: true },
+        publicId: { type: String, default: "" },
+        linkUrl: { type: String, default: "" },
+      },
+    ],
     // Control de inicio oficial del Ranking Anual (arranca cuando Admin da el OK)
     annualRankingStarted: { type: Boolean, default: false },
     annualRankingStartedAt: { type: Date, default: null },

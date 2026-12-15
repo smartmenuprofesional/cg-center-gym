@@ -46,8 +46,10 @@ const BADGE_ROL = {
 export default function CommunityFeedPanel({
   user,
   posts = [],
+  siteConfig,
+  ads = [],
+  communityAds = [],
   pointsForPost = 20,
-  annualRankingStarted = true,
   canCreate = true,
   onRefresh,
   onPreviewImage,
@@ -58,9 +60,17 @@ export default function CommunityFeedPanel({
   const [posting, setPosting] = useState(false);
 
   const isAdmin = user?.role === "admin" || user?.role === "superadmin";
-  const ptsActivos = Number(pointsForPost) || 0;
-  const sumaPuntos =
-    user?.role === "client" && annualRankingStarted && ptsActivos > 0;
+
+  const rawAds =
+    communityAds.length > 0
+      ? communityAds
+      : ads.length > 0
+        ? ads
+        : siteConfig?.communityAds || [];
+
+  const adsList = rawAds
+    .filter((a) => a?.imageUrl)
+    .sort((a, b) => a.slot - b.slot);
 
   const handlePublicar = async (e) => {
     e.preventDefault();
@@ -75,8 +85,8 @@ export default function CommunityFeedPanel({
       setContent("");
       setImageFile(null);
       notificar(
-        sumaPuntos
-          ? `¡Publicado en la comunidad! (+${ptsActivos} pts)`
+        user?.role === "client"
+          ? `¡Publicado en la comunidad! (+${pointsForPost} pts)`
           : "¡Publicado en el muro de comunidad!",
       );
       onRefresh();
@@ -108,6 +118,7 @@ export default function CommunityFeedPanel({
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
+      {/* Encabezado Comunidad CG Center Gym */}
       <div className="rounded-3xl p-5 bg-gradient-to-r from-lime-400/15 via-emerald-500/10 to-zinc-900 border border-lime-400/30 flex items-center justify-between gap-3">
         <div className="space-y-0.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-lime-400">
@@ -123,6 +134,46 @@ export default function CommunityFeedPanel({
         </span>
       </div>
 
+      {/* Bloque independiente de Publicidad Externa (hasta 4 espacios) */}
+      {adsList.length > 0 && (
+        <section className="bg-zinc-900/75 border border-zinc-800 rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Espacio Publicitario · Patrocinado
+            </span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
+              Ad
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {adsList.map((ad) => (
+              <button
+                key={ad.slot}
+                type="button"
+                onClick={() =>
+                  onPreviewImage?.({
+                    url: ad.imageUrl,
+                    title: "Espacio Publicitario · Patrocinado",
+                  })
+                }
+                className="relative h-28 sm:h-32 rounded-2xl overflow-hidden border border-zinc-800 hover:border-zinc-600 bg-zinc-950 cursor-pointer group"
+              >
+                <img
+                  src={ad.imageUrl}
+                  alt={`Anuncio patrocinado ${ad.slot}`}
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                />
+                <span className="absolute bottom-1.5 right-1.5 bg-black/75 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                  <Eye className="w-3 h-3" /> Ver
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Formulario de nueva publicación */}
       {canCreate && (
         <form
           onSubmit={handlePublicar}
@@ -133,8 +184,8 @@ export default function CommunityFeedPanel({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder={
-              sumaPuntos
-                ? `¿Qué entrenaste hoy, ${user.name}? Publicá y sumá +${ptsActivos} puntos...`
+              user?.role === "client"
+                ? `¿Qué entrenaste hoy, ${user.name}? Publicá y sumá +${pointsForPost} puntos...`
                 : `Compartí un mensaje motivador o novedad con la comunidad, ${user?.name}...`
             }
             className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-2xl p-3.5 text-sm outline-none resize-none"
@@ -163,8 +214,8 @@ export default function CommunityFeedPanel({
               <span>
                 {posting
                   ? "Publicando..."
-                  : sumaPuntos
-                    ? `Publicar (+${ptsActivos} pts)`
+                  : user?.role === "client"
+                    ? `Publicar (+${pointsForPost} pts)`
                     : "Publicar"}
               </span>
             </button>
@@ -172,6 +223,7 @@ export default function CommunityFeedPanel({
         </form>
       )}
 
+      {/* Listado de publicaciones del gimnasio */}
       {posts.length === 0 ? (
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-3xl p-8 text-center space-y-2">
           <Sparkles className="w-7 h-7 text-lime-400 mx-auto" />
@@ -260,7 +312,7 @@ export default function CommunityFeedPanel({
                     onClick={() =>
                       onPreviewImage?.({
                         url: p.image.url,
-                        title: `Publicación de ${p.author?.name || "Comunidad CG"}`,
+                        title: `Publicación de ${p.author?.name || "Comunidad"}`,
                       })
                     }
                     className="relative block w-full rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 cursor-pointer group"

@@ -9,15 +9,21 @@ cloudinary.config({
 const subirImagenCloudinary = (fileBuffer, tipo = "avatares") => {
   return new Promise((resolve, reject) => {
     const carpetaDestino =
-      tipo === "maquinas" ? "cg-center-gym/maquinas" : "cg-center-gym/avatares";
+      tipo === "maquinas" || tipo === "machines"
+        ? "cg-center-gym/maquinas"
+        : tipo === "publicidad"
+          ? "cg-center-gym/publicidad"
+          : "cg-center-gym/avatares";
 
     const transformacion =
-      tipo === "maquinas"
+      tipo === "maquinas" || tipo === "machines"
         ? [{ width: 1200, crop: "limit" }, { quality: "auto" }]
-        : [
-            { width: 400, height: 400, crop: "fill", gravity: "auto" },
-            { quality: "auto" },
-          ];
+        : tipo === "publicidad"
+          ? [{ width: 1000, crop: "limit" }, { quality: "auto" }]
+          : [
+              { width: 400, height: 400, crop: "fill", gravity: "auto" },
+              { quality: "auto" },
+            ];
 
     const stream = cloudinary.uploader.upload_stream(
       {
