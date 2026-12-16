@@ -11,6 +11,7 @@ import {
   MessageSquarePlus,
   ExternalLink,
   Upload,
+  Check,
 } from "lucide-react";
 import api from "../services/api";
 
@@ -47,6 +48,13 @@ const BADGE_ROL = {
   },
 };
 
+function normalizarUrl(url) {
+  const limpio = (url || "").trim();
+  if (!limpio) return "";
+  if (/^https?:\/\//i.test(limpio)) return limpio;
+  return `https://${limpio}`;
+}
+
 export default function CommunityFeedPanel({
   user,
   posts = [],
@@ -80,14 +88,13 @@ export default function CommunityFeedPanel({
     .filter((a) => a?.imageUrl)
     .sort((a, b) => a.slot - b.slot);
 
-  // Distribución lateral para PC: impares a la izquierda (1° y 3°), pares a la derecha (2° y 4°)
   const leftAds = adsList.filter((_, idx) => idx % 2 === 0);
   const rightAds = adsList.filter((_, idx) => idx % 2 === 1);
 
   const handleOpenAd = (ad) => {
-    const hasLink = Boolean(ad.linkUrl && ad.linkUrl.trim());
-    if (hasLink) {
-      window.open(ad.linkUrl.trim(), "_blank", "noopener,noreferrer");
+    const destino = normalizarUrl(ad.linkUrl);
+    if (destino) {
+      window.open(destino, "_blank", "noopener,noreferrer");
     } else {
       onPreviewImage?.({
         url: ad.imageUrl,
@@ -127,7 +134,8 @@ export default function CommunityFeedPanel({
     try {
       const fd = new FormData();
       fd.append("imagen", file);
-      const linkVal = (adLinks[slot] ?? "").trim();
+      const actual = rawAds.find((a) => a.slot === slot);
+      const linkVal = normalizarUrl(adLinks[slot] ?? actual?.linkUrl ?? "");
       if (linkVal) fd.append("linkUrl", linkVal);
 
       await api.post(`/ops/community-ads/${slot}`, fd);
@@ -142,10 +150,39 @@ export default function CommunityFeedPanel({
     }
   };
 
+  const handleGuardarLink = async (slot) => {
+    const actual = rawAds.find((a) => a.slot === slot);
+    if (!actual?.imageUrl) {
+      notificar?.("Primero subí la imagen de este espacio");
+      return;
+    }
+    setUploadingSlot(slot);
+    try {
+      const linkVal = normalizarUrl(adLinks[slot] ?? actual.linkUrl ?? "");
+      await api.patch(`/ops/community-ads/${slot}`, { linkUrl: linkVal });
+      setAdLinks((prev) => ({ ...prev, [slot]: linkVal }));
+      notificar?.(
+        linkVal
+          ? `¡Enlace guardado en Espacio #${slot}!`
+          : `Enlace quitado de Espacio #${slot}`,
+      );
+      onRefresh?.();
+    } catch (err) {
+      notificar?.(err.response?.data?.error || "No se pudo guardar el enlace");
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
   const handleQuitarAnuncio = async (slot) => {
     setUploadingSlot(slot);
     try {
       await api.delete(`/ops/community-ads/${slot}`);
+      setAdLinks((prev) => {
+        const copia = { ...prev };
+        delete copia[slot];
+        return copia;
+      });
       notificar?.(`Espacio publicitario #${slot} liberado`);
       onRefresh?.();
     } catch {
@@ -175,7 +212,7 @@ export default function CommunityFeedPanel({
   };
 
   const renderSidebarAd = (ad) => {
-    const hasLink = Boolean(ad.linkUrl && ad.linkUrl.trim());
+    const hasLink = Boolean(normalizarUrl(ad.linkUrl));
     return (
       <div
         key={ad.slot}
@@ -200,7 +237,7 @@ export default function CommunityFeedPanel({
           <span className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1 opacity-85 group-hover:opacity-100">
             {hasLink ? (
               <>
-                <ExternalLink className="w-3 h-3" /> Visitar
+                <ExternalLink className="w-3 h-3 text-amber-300" /> Visitar
               </>
             ) : (
               <>
@@ -296,8 +333,10 @@ export default function CommunityFeedPanel({
                     Espacios Publicitarios Externos (1 a 4 flyers)
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    En PC se muestran en los costados del muro y en celulares se
-                    adaptan automáticamente al ancho sin dejar espacios vacíos.
+                    Pegá el link opcional y apretá{" "}
+                    <strong className="text-zinc-200">Enter</strong> o el botón{" "}
+                    <strong className="text-zinc-200">OK</strong> para
+                    activarlo.
                   </p>
                 </div>
 
@@ -305,6 +344,7 @@ export default function CommunityFeedPanel({
                   {[1, 2, 3, 4].map((slot) => {
                     const actual = rawAds.find((a) => a.slot === slot);
                     const isBusy = uploadingSlot === slot;
+                    const valorInput = adLinks[slot] ?? actual?.linkUrl ?? "";
 
                     return (
                       <div
@@ -339,24 +379,43 @@ export default function CommunityFeedPanel({
                           </div>
                         )}
 
-                        <input
-                          type="url"
-                          placeholder="Link opcional (WhatsApp / IG / Web)"
-                          value={adLinks[slot] ?? actual?.linkUrl ?? ""}
-                          onChange={(e) =>
-                            setAdLinks((prev) => ({
-                              ...prev,
-                              [slot]: e.target.value,
-                            }))
-                          }
-                          className="w-full bg-zinc-900 border border-zinc-800 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 outline-none"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Link (ej: www.instagram.com/...)"
+                            value={valorInput}
+                            onChange={(e) =>
+                              setAdLinks((prev) => ({
+                                ...prev,
+                                [slot]: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleGuardarLink(slot);
+                              }
+                            }}
+                            className="w-full min-w-0 bg-zinc-900 border border-zinc-800 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 outline-none"
+                          />
+                          {actual?.imageUrl && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleGuardarLink(slot)}
+                              title="Guardar enlace"
+                              className="bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-amber-300 font-bold px-2.5 py-1.5 rounded-lg text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer transition disabled:opacity-50"
+                            >
+                              <Check className="w-3.5 h-3.5" /> OK
+                            </button>
+                          )}
+                        </div>
 
                         <label className="w-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-bold py-2 px-3 rounded-xl text-center cursor-pointer inline-flex items-center justify-center gap-1.5 transition">
                           <Upload className="w-3.5 h-3.5" />
                           <span>
                             {isBusy
-                              ? "Subiendo..."
+                              ? "Guardando..."
                               : actual?.imageUrl
                                 ? "Cambiar Flyer"
                                 : "Subir Flyer"}
@@ -428,7 +487,7 @@ export default function CommunityFeedPanel({
           </div>
         )}
 
-        {/* BLOQUE PUBLICITARIO ADAPTABLE PARA IPHONE, ANDROID Y TABLET (sin huecos vacíos) */}
+        {/* BLOQUE PUBLICITARIO ADAPTABLE PARA IPHONE, ANDROID Y TABLET */}
         {adsList.length > 0 && (
           <section className="lg:hidden bg-zinc-900/80 border border-zinc-800 rounded-3xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-[10px] text-zinc-400 px-1">
@@ -446,8 +505,7 @@ export default function CommunityFeedPanel({
               }`}
             >
               {adsList.map((ad, idx) => {
-                const hasLink = Boolean(ad.linkUrl && ad.linkUrl.trim());
-                // Si hay 3 anuncios, el 3ro ocupa las 2 columnas para que no quede ningún hueco vacío
+                const hasLink = Boolean(normalizarUrl(ad.linkUrl));
                 const spanFull =
                   adsList.length === 1 || (adsList.length === 3 && idx === 2);
 
@@ -471,7 +529,8 @@ export default function CommunityFeedPanel({
                     <span className="absolute bottom-1.5 right-1.5 bg-black/75 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
                       {hasLink ? (
                         <>
-                          <ExternalLink className="w-3 h-3" /> Ver
+                          <ExternalLink className="w-3 h-3 text-amber-300" />{" "}
+                          Visitar
                         </>
                       ) : (
                         <>

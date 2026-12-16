@@ -1967,4 +1967,36 @@ router.delete(
   },
 );
 
+// Actualizar solo el enlace (linkUrl) de un espacio publicitario
+router.patch(
+  "/community-ads/:slot",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const slot = Number(req.params.slot);
+      const config = await SiteConfig.findOne({ key: "main" });
+      if (!config) {
+        return res.status(404).json({ error: "Configuración no encontrada." });
+      }
+
+      const idx = (config.communityAds || []).findIndex(
+        (ad) => ad.slot === slot,
+      );
+      if (idx === -1) {
+        return res
+          .status(400)
+          .json({ error: "Primero subí la imagen de ese espacio." });
+      }
+
+      config.communityAds[idx].linkUrl = (req.body.linkUrl || "").trim();
+      await config.save();
+
+      res.json({ ok: true, communityAds: config.communityAds });
+    } catch {
+      res.status(500).json({ error: "No se pudo guardar el enlace." });
+    }
+  },
+);
+
 module.exports = router;
