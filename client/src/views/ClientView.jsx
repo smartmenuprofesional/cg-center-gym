@@ -19,6 +19,9 @@ import {
   Pencil,
   Trash2,
   Plus,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
 } from "lucide-react";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import InstallAppButton from "../components/InstallAppButton";
@@ -32,6 +35,57 @@ const CATEGORIA_LABEL = {
   indumentaria: "Indumentaria",
   servicios: "Servicios",
   otro: "Accesorios / Otros",
+};
+
+const MESES_ES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
+const DIAS_CAL_HEADER = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+const MAP_JS_DAY_TO_NAME = [
+  "Domingo",
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+];
+
+const normalizarTexto = (txt = "") =>
+  String(txt)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const aMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+const formatearFechaLocal = (dateObj) => {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const parseFechaLocal = (ymd) => {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
 };
 
 export default function ClientView({
@@ -55,7 +109,7 @@ export default function ClientView({
   const [tab, setTab] = useState("rutinas");
   const [menuMovil, setMenuMovil] = useState(false);
 
-  // Lista de profesores (desde prop o deducida de las clases/asignación)
+  // Lista de profesores
   const listaProfes = useMemo(() => {
     const map = new Map();
     trainers.forEach((t) => {
@@ -83,8 +137,17 @@ export default function ClientView({
   const [editRoutineExercises, setEditRoutineExercises] = useState([]);
   const [confirmDeleteRoutine, setConfirmDeleteRoutine] = useState(null);
 
-  // Clases y reservas
-  const [bookingDates, setBookingDates] = useState({});
+  // Calendario Mensual de Clases y Reservas
+  const hoyDate = useMemo(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }, []);
+  const hoy = useMemo(() => formatearFechaLocal(hoyDate), [hoyDate]);
+
+  const [calMonth, setCalMonth] = useState(
+    () => new Date(hoyDate.getFullYear(), hoyDate.getMonth(), 1),
+  );
+  const [selectedDateStr, setSelectedDateStr] = useState(hoy);
   const [confirmCancel, setConfirmCancel] = useState(null);
 
   // Perfil del socio y contraseña
@@ -134,7 +197,6 @@ export default function ClientView({
     };
   }, [messages]);
 
-  const hoy = new Date().toISOString().slice(0, 10);
   const rankingIniciado = Boolean(siteConfig?.annualRankingStarted);
   const pointsClassBooking = siteConfig?.pointsConfig?.classBooking ?? 15;
   const pointsCommunityPost = siteConfig?.pointsConfig?.communityPost ?? 20;
@@ -147,6 +209,86 @@ export default function ClientView({
   );
   const serviciosCatalogo = products.filter(
     (p) => p.itemType === "service" || p.category === "servicios",
+  );
+
+  // --- Lógica del Calendario Mensual ---
+  const obtenerClasesDeFecha = (ymd) => {
+    const fechaObj = parseFechaLocal(ymd);
+    const nombreDia = MAP_JS_DAY_TO_NAME[fechaObj.getDay()];
+    return classes
+      .filter((c) => {
+        if (c.isActive === false) return false;
+        if (normalizarTexto(c.dayOfWeek) !== normalizarTexto(nombreDia)) {
+          return false;
+        }
+        if (c.startDate && ymd < c.startDate) return false;
+        if (c.endDate && ymd > c.endDate) return false;
+        if (c.recurrenceType === "once" && c.startDate && c.startDate !== ymd) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => aMinutos(a.startTime) - aMinutos(b.startTime));
+  };
+
+  const celdasCalendario = useMemo(() => {
+    const year = calMonth.getFullYear();
+    const month = calMonth.getMonth();
+    const primerDiaMes = new Date(year, month, 1);
+    const diasEnMes = new Date(year, month + 1, 0).getDate();
+    // Lunes = 0 ... Domingo = 6
+    const offsetLunes = (primerDiaMes.getDay() + 6) % 7;
+
+    const celdas = [];
+    for (let i = 0; i < offsetLunes; i++) {
+      celdas.push(null);
+    }
+    for (let day = 1; day <= diasEnMes; day++) {
+      const dObj = new Date(year, month, day);
+      const ymd = formatearFechaLocal(dObj);
+      celdas.push({
+        day,
+        ymd,
+        isPast: ymd < hoy,
+        isToday: ymd === hoy,
+        isSunday: dObj.getDay() === 0,
+      });
+    }
+    return celdas;
+  }, [calMonth, hoy]);
+
+  // Fechas futuras donde el socio ya tiene reserva confirmada
+  const misProximasReservas = useMemo(() => {
+    const lista = [];
+    classes.forEach((cls) => {
+      (cls.dateBookings || []).forEach((b) => {
+        const uid = String(b.user?._id || b.user);
+        if (uid === String(user._id) && b.date >= hoy) {
+          lista.push({
+            clsId: cls._id,
+            title: cls.title,
+            startTime: cls.startTime,
+            dayOfWeek: cls.dayOfWeek,
+            date: b.date,
+          });
+        }
+      });
+    });
+    return lista.sort((a, b) =>
+      a.date === b.date
+        ? aMinutos(a.startTime) - aMinutos(b.startTime)
+        : a.date.localeCompare(b.date),
+    );
+  }, [classes, user._id, hoy]);
+
+  const clasesDiaSeleccionado = useMemo(
+    () => obtenerClasesDeFecha(selectedDateStr),
+    [classes, selectedDateStr],
+  );
+
+  const fechaSeleccionadaObj = useMemo(
+    () => parseFechaLocal(selectedDateStr),
+    [selectedDateStr],
   );
 
   // --- Handlers de Rutinas ---
@@ -244,9 +386,9 @@ export default function ClientView({
     }
   };
 
-  // --- Handlers de Clases (sincronizados con dateBookings y date) ---
-  const handleReservar = async (cls) => {
-    const fecha = bookingDates[cls._id] || hoy;
+  // --- Handlers de Clases ---
+  const handleReservar = async (cls, fechaTarget) => {
+    const fecha = fechaTarget || selectedDateStr || hoy;
     try {
       const { data } = await api.post(`/classes/${cls._id}/book`, {
         date: fecha,
@@ -262,7 +404,7 @@ export default function ClientView({
     setConfirmCancel({
       clsId,
       dateStr,
-      message: `¿Querés cancelar tu reserva del ${dateStr}?`,
+      message: `¿Querés cancelar tu reserva del ${dateStr.split("-").reverse().join("/")}?`,
     });
   };
 
@@ -527,7 +669,6 @@ export default function ClientView({
          ========================================================= */}
       {tab === "rutinas" && (
         <div className="space-y-5">
-          {/* Solicitar rutina a un profesor + Armar rutina propia */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold text-white text-sm flex items-center gap-2">
@@ -596,7 +737,6 @@ export default function ClientView({
             />
           )}
 
-          {/* Listado de rutinas del socio */}
           {routines.length === 0 ? (
             <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-400">
               Todavía no tenés rutinas cargadas. Pedile una a tu profesor o armá
@@ -798,88 +938,281 @@ export default function ClientView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: CLASES GRUPALES Y RESERVAS
+          PESTAÑA 2: CLASES GRUPALES (CALENDARIO MENSUAL INTERACTIVO)
          ========================================================= */}
       {tab === "clases" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {classes.map((cls) => {
-            const fechaElegida = bookingDates[cls._id] || hoy;
-            const reservasFecha = (cls.dateBookings || []).filter(
-              (b) => b.date === fechaElegida,
-            );
-            const yaAnotado = reservasFecha.some(
-              (b) => String(b.user?._id || b.user) === String(user._id),
-            );
-            const cupoActual = reservasFecha.length;
-            const cupoMaximo = cls.capacity || cls.maxCapacity || 15;
-
-            return (
-              <div
-                key={cls._id}
-                className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-lime-400">
-                      {cls.dayOfWeek} · {cls.startTime} hs
-                    </span>
-                    {cls.price && (
-                      <span className="text-[11px] font-bold bg-sky-500/15 text-sky-400 px-2 py-0.5 rounded-lg">
-                        {cls.price}
+        <div className="space-y-5">
+          {/* Mis reservas próximas */}
+          {misProximasReservas.length > 0 && (
+            <div className="bg-zinc-900/85 border border-lime-400/35 rounded-2xl p-4 space-y-2.5">
+              <div className="text-xs font-black uppercase text-lime-400">
+                Tus Próximas Clases Reservadas ({misProximasReservas.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {misProximasReservas.map((r, i) => (
+                  <div
+                    key={`${r.clsId}-${r.date}-${i}`}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs flex items-center gap-2.5"
+                  >
+                    <div>
+                      <span className="font-bold text-white">{r.title}</span>
+                      <span className="text-zinc-400 ml-1.5">
+                        · {r.dayOfWeek} {r.date.split("-").reverse().join("/")}{" "}
+                        ({r.startTime} hs)
                       </span>
-                    )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelarReserva(r.clsId, r.date)}
+                      className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                      title="Cancelar reserva"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <div className="font-bold text-white text-base mt-0.5">
-                    {cls.title}
-                  </div>
-                  <div className="text-xs text-zinc-400 mt-0.5">
-                    Profe: {cls.trainer?.name || "Equipo CG"} · Cupos:{" "}
-                    <strong className="text-white">
-                      {cupoActual}/{cupoMaximo}
-                    </strong>
-                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Calendario Mensual */}
+            <div className="lg:col-span-7 bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-black text-white text-base">
+                    {MESES_ES[calMonth.getMonth()]} {calMonth.getFullYear()}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400">
+                    Tocá cualquier día del mes (esta semana o próximas) para ver
+                    y reservar clases.
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <input
-                    type="date"
-                    value={fechaElegida}
-                    min={hoy}
-                    onChange={(e) =>
-                      setBookingDates({
-                        ...bookingDates,
-                        [cls._id]: e.target.value,
-                      })
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalMonth(
+                        new Date(
+                          calMonth.getFullYear(),
+                          calMonth.getMonth() - 1,
+                          1,
+                        ),
+                      )
                     }
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
-                  />
-
-                  {yaAnotado ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCancelarReserva(cls._id, fechaElegida)
-                      }
-                      className="flex-1 bg-zinc-800 hover:bg-red-500/20 text-lime-400 hover:text-red-300 border border-lime-400/40 font-bold py-2 px-3 rounded-xl cursor-pointer"
-                    >
-                      Reservado ✓ (Cancelar)
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleReservar(cls)}
-                      className="flex-1 bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black py-2 px-3 rounded-xl cursor-pointer"
-                    >
-                      Reservar Lugar
-                      {rankingIniciado && pointsClassBooking > 0
-                        ? ` (+${pointsClassBooking} pts)`
-                        : ""}
-                    </button>
-                  )}
+                    className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400 text-zinc-300 cursor-pointer"
+                    title="Mes anterior"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCalMonth(
+                        new Date(hoyDate.getFullYear(), hoyDate.getMonth(), 1),
+                      );
+                      setSelectedDateStr(hoy);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400 text-[11px] font-bold text-lime-400 cursor-pointer"
+                  >
+                    Hoy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalMonth(
+                        new Date(
+                          calMonth.getFullYear(),
+                          calMonth.getMonth() + 1,
+                          1,
+                        ),
+                      )
+                    }
+                    className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400 text-zinc-300 cursor-pointer"
+                    title="Mes siguiente"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-            );
-          })}
+
+              {/* Cabecera Lun - Dom */}
+              <div className="grid grid-cols-7 gap-1.5 text-center">
+                {DIAS_CAL_HEADER.map((d) => (
+                  <div
+                    key={d}
+                    className="text-[11px] font-black uppercase text-zinc-500 py-1"
+                  >
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              {/* Celdas del mes */}
+              <div className="grid grid-cols-7 gap-1.5">
+                {celdasCalendario.map((celda, idx) => {
+                  if (!celda) {
+                    return (
+                      <div key={`empty-${idx}`} className="h-12 sm:h-14" />
+                    );
+                  }
+
+                  const clasesDelDia = obtenerClasesDeFecha(celda.ymd);
+                  const tieneClases = clasesDelDia.length > 0;
+                  const tengoReservaEseDia = clasesDelDia.some((c) =>
+                    (c.dateBookings || []).some(
+                      (b) =>
+                        b.date === celda.ymd &&
+                        String(b.user?._id || b.user) === String(user._id),
+                    ),
+                  );
+                  const seleccionado = selectedDateStr === celda.ymd;
+
+                  return (
+                    <button
+                      key={celda.ymd}
+                      type="button"
+                      disabled={celda.isPast}
+                      onClick={() => setSelectedDateStr(celda.ymd)}
+                      className={`h-12 sm:h-14 rounded-xl border flex flex-col items-center justify-center relative transition ${
+                        celda.isPast
+                          ? "bg-zinc-950/30 border-zinc-900 text-zinc-600 cursor-not-allowed"
+                          : seleccionado
+                            ? "bg-lime-400 text-zinc-950 border-lime-300 font-black shadow-md cursor-pointer"
+                            : tengoReservaEseDia
+                              ? "bg-sky-500/15 border-sky-400/50 text-white font-bold cursor-pointer"
+                              : tieneClases
+                                ? "bg-zinc-950 border-zinc-800 hover:border-lime-400/60 text-white font-bold cursor-pointer"
+                                : "bg-zinc-950/60 border-zinc-900 text-zinc-500 hover:border-zinc-700 cursor-pointer"
+                      }`}
+                    >
+                      <span className="text-xs sm:text-sm">{celda.day}</span>
+
+                      {!celda.isPast && tieneClases && (
+                        <div className="flex items-center gap-0.5 mt-1">
+                          {clasesDelDia.slice(0, 3).map((_, dotIdx) => (
+                            <span
+                              key={dotIdx}
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                seleccionado
+                                  ? "bg-zinc-950"
+                                  : tengoReservaEseDia
+                                    ? "bg-sky-400"
+                                    : "bg-lime-400"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-zinc-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-lime-400" /> Clases
+                  disponibles
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-sky-400" /> Ya tenés
+                  reserva
+                </span>
+              </div>
+            </div>
+
+            {/* Clases del día seleccionado */}
+            <div className="lg:col-span-5 bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="border-b border-zinc-800 pb-3">
+                <div className="text-[11px] font-black uppercase text-lime-400">
+                  {MAP_JS_DAY_TO_NAME[fechaSeleccionadaObj.getDay()]}
+                </div>
+                <h4 className="font-black text-white text-base">
+                  {fechaSeleccionadaObj.getDate()} de{" "}
+                  {MESES_ES[fechaSeleccionadaObj.getMonth()]}{" "}
+                  {fechaSeleccionadaObj.getFullYear()}
+                </h4>
+              </div>
+
+              {clasesDiaSeleccionado.length === 0 ? (
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6 text-center text-xs text-zinc-400">
+                  No hay clases grupales programadas para este día. Elegí otro
+                  día marcado con punto verde en el calendario.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {clasesDiaSeleccionado.map((cls) => {
+                    const reservasFecha = (cls.dateBookings || []).filter(
+                      (b) => b.date === selectedDateStr,
+                    );
+                    const yaAnotado = reservasFecha.some(
+                      (b) => String(b.user?._id || b.user) === String(user._id),
+                    );
+                    const cupoActual = reservasFecha.length;
+                    const cupoMaximo = cls.capacity || cls.maxCapacity || 15;
+                    const sinCupo = cupoActual >= cupoMaximo && !yaAnotado;
+
+                    return (
+                      <div
+                        key={cls._id}
+                        className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="inline-flex items-center gap-1 text-xs font-black text-lime-400">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>{cls.startTime} hs</span>
+                            </div>
+                            <div className="font-bold text-white text-sm mt-0.5">
+                              {cls.title}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 mt-0.5">
+                              Profe: {cls.trainer?.name || "Equipo CG"} · Cupos:{" "}
+                              <strong className="text-white">
+                                {cupoActual}/{cupoMaximo}
+                              </strong>
+                            </div>
+                          </div>
+
+                          {cls.price && (
+                            <span className="text-[11px] font-bold bg-sky-500/15 text-sky-400 px-2 py-0.5 rounded-lg">
+                              {cls.price}
+                            </span>
+                          )}
+                        </div>
+
+                        {yaAnotado ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCancelarReserva(cls._id, selectedDateStr)
+                            }
+                            className="w-full bg-zinc-900 hover:bg-red-500/20 text-lime-400 hover:text-red-300 border border-lime-400/40 font-bold text-xs py-2 px-3 rounded-xl cursor-pointer"
+                          >
+                            Reservado ✓ (Cancelar)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={sinCupo}
+                            onClick={() => handleReservar(cls, selectedDateStr)}
+                            className="w-full bg-lime-400 hover:bg-lime-300 disabled:opacity-40 text-zinc-950 font-black text-xs py-2 px-3 rounded-xl cursor-pointer"
+                          >
+                            {sinCupo
+                              ? "Cupo Completo"
+                              : rankingIniciado && pointsClassBooking > 0
+                                ? `Reservar Lugar (+${pointsClassBooking} pts)`
+                                : "Reservar Lugar"}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1085,7 +1418,6 @@ export default function ClientView({
          ========================================================= */}
       {tab === "consultas" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Consultas 24h */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white text-sm">
               Consulta Rápida (Recepción o Profesores)
@@ -1146,7 +1478,6 @@ export default function ClientView({
             )}
           </div>
 
-          {/* Buzón directo a Administración */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white text-sm">
               Buzón de Sugerencias y Reclamos (Administración)
@@ -1196,7 +1527,6 @@ export default function ClientView({
          ========================================================= */}
       {tab === "perfil" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Datos personales y foto */}
           <form
             onSubmit={handleGuardarPerfil}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4 text-xs"
@@ -1287,7 +1617,6 @@ export default function ClientView({
             </button>
           </form>
 
-          {/* Cambiar clave + Instalar App */}
           <div className="space-y-4">
             <form
               onSubmit={handleCambiarClave}
