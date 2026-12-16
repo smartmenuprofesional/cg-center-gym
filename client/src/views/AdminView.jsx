@@ -33,6 +33,7 @@ import {
   Upload,
   Image as ImageIcon,
   CreditCard,
+  AlertTriangle,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
@@ -98,6 +99,19 @@ export default function AdminView({
   const [resetStaffModal, setResetStaffModal] = useState(null);
   const [resetStaffPassword, setResetStaffPassword] = useState("");
 
+  // Modal de contraseña para iniciar o reiniciar el Ranking Anual
+  const [rankingPassModal, setRankingPassModal] = useState(null); // "start" | "reset" | null
+  const [rankingAdminPassword, setRankingAdminPassword] = useState("");
+  const [processingRanking, setProcessingRanking] = useState(false);
+
+  // Datos libres del Desafío Anual (nombre, premios y fecha límite)
+  const [annualForm, setAnnualForm] = useState({
+    title: siteConfig?.annualChallengeTitle || "",
+    prize: siteConfig?.annualChallengePrize || "",
+    endDate: siteConfig?.annualChallengeEndDate || "",
+  });
+  const [savingAnnualDetails, setSavingAnnualDetails] = useState(false);
+
   // Socios
   const [search, setSearch] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
@@ -131,6 +145,13 @@ export default function AdminView({
   });
 
   useEffect(() => {
+    if (siteConfig) {
+      setAnnualForm({
+        title: siteConfig.annualChallengeTitle || "",
+        prize: siteConfig.annualChallengePrize || "",
+        endDate: siteConfig.annualChallengeEndDate || "",
+      });
+    }
     if (siteConfig?.pointsConfig) {
       setPointsForm({
         onTimeRenewal: siteConfig.pointsConfig.onTimeRenewal ?? 100,
@@ -233,7 +254,7 @@ export default function AdminView({
     }
   }, [siteConfig]);
 
-  // Desafíos
+  // Desafíos Semanales y Mensuales (opcionales cuando ella quiera)
   const [newChallenge, setNewChallenge] = useState({
     title: "",
     period: "monthly",
@@ -254,6 +275,28 @@ export default function AdminView({
   const rankingAnualIniciado = Boolean(siteConfig?.annualRankingStarted);
   const hayDesafioActivo = Boolean(siteConfig?.hasActiveChallenge);
   const activeChallenges = challengesData?.activeChallenges || [];
+
+  // Alerta automática si el Desafío Anual llegó a su fecha límite o faltan <= 7 días
+  const estadoFechaAnual = useMemo(() => {
+    if (!rankingAnualIniciado || !annualForm.endDate) return null;
+    const hoyStr = new Date().toISOString().slice(0, 10);
+    if (hoyStr >= annualForm.endDate) {
+      return {
+        vencido: true,
+        mensaje: `¡El Desafío Anual (${annualForm.title || "Tabla Anual"}) llegó a su fecha límite (${annualForm.endDate.split("-").reverse().join("/")})! Ya podés premiar al ganador, reiniciar a 0 y preparar el siguiente Desafío Anual.`,
+      };
+    }
+    const diffMs =
+      new Date(`${annualForm.endDate}T23:59:59`).getTime() - Date.now();
+    const diasRestantes = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+    if (diasRestantes <= 7) {
+      return {
+        vencido: false,
+        mensaje: `Recordatorio: Faltan ${diasRestantes} día(s) para el cierre del Desafío Anual (${annualForm.endDate.split("-").reverse().join("/")}). Andá preparando el siguiente Desafío Anual.`,
+      };
+    }
+    return null;
+  }, [rankingAnualIniciado, annualForm.endDate, annualForm.title]);
 
   const profesores = staffUsers.filter(
     (u) => u.role === "trainer" || u.permissions?.canCreateRoutines === true,
@@ -412,45 +455,62 @@ export default function AdminView({
   // =========================================================
   // HANDLERS DE PUNTOS, RANKING ANUAL Y CATÁLOGO
   // =========================================================
-  const handleToggleRankingAnual = () => {
-    if (!rankingAnualIniciado) {
-      setConfirmState({
-        title: "Iniciar Tabla Anual de Puntos",
-        message:
-          "¿Confirmás el inicio oficial del Ranking Anual? Todos los socios arrancarán desde 0 puntos y comenzarán a sumar.",
-        confirmText: "Sí, iniciar desde 0",
-        variant: "primary",
-        onConfirm: async () => {
-          setConfirmState(null);
-          try {
-            await api.post("/ops/ranking/start");
-            notificar("¡Tabla Anual iniciada desde 0!");
-            onRefresh();
-          } catch (err) {
-            notificar(err.response?.data?.error || "Error al iniciar ranking");
-          }
-        },
+  const handleGuardarDetallesAnuales = async (e) => {
+    e.preventDefault();
+    setSavingAnnualDetails(true);
+    try {
+      await api.put("/ops/ranking/annual-details", {
+        annualChallengeTitle: annualForm.title,
+        annualChallengePrize: annualForm.prize,
+        annualChallengeEndDate: annualForm.endDate,
       });
-    } else {
-      setConfirmState({
-        title: "Reiniciar y pausar Tabla Anual",
-        message:
-          "ATENCIÓN: Se guardará una copia de seguridad del ranking actual y todos los puntos volverán a 0 en pausa. ¿Continuar?",
-        confirmText: "Sí, reiniciar a 0",
-        variant: "danger",
-        onConfirm: async () => {
-          setConfirmState(null);
-          try {
-            await api.post("/ops/ranking/reset");
-            notificar("Ranking reiniciado a 0 y en pausa");
-            onRefresh();
-          } catch (err) {
-            notificar(
-              err.response?.data?.error || "Error al reiniciar ranking",
-            );
-          }
-        },
-      });
+      notificar("Datos y premios del Desafío Anual guardados");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudieron guardar los datos anuales",
+      );
+    } finally {
+      setSavingAnnualDetails(false);
+    }
+  };
+
+  const handleConfirmarRankingConClave = async (e) => {
+    e.preventDefault();
+    if (
+      !rankingPassModal ||
+      !rankingAdminPassword.trim() ||
+      processingRanking
+    ) {
+      return;
+    }
+
+    setProcessingRanking(true);
+    try {
+      if (rankingPassModal === "start") {
+        await api.post("/ops/ranking/start", {
+          password: rankingAdminPassword,
+          annualChallengeTitle: annualForm.title,
+          annualChallengePrize: annualForm.prize,
+          annualChallengeEndDate: annualForm.endDate,
+        });
+        notificar("¡Desafío Anual iniciado desde 0!");
+      } else {
+        await api.post("/ops/ranking/reset", {
+          password: rankingAdminPassword,
+        });
+        notificar("Ranking Anual reiniciado a 0 y en pausa");
+      }
+      setRankingPassModal(null);
+      setRankingAdminPassword("");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error ||
+          "Contraseña incorrecta o error al procesar",
+      );
+    } finally {
+      setProcessingRanking(false);
     }
   };
 
@@ -1160,6 +1220,68 @@ export default function AdminView({
         onCancel={() => setConfirmState(null)}
       />
 
+      {/* Modal con contraseña para Iniciar o Reiniciar la Tabla Anual */}
+      {rankingPassModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmarRankingConClave}
+            className="bg-zinc-900 border border-lime-400/50 rounded-3xl p-5 w-full max-w-md space-y-4 text-xs"
+          >
+            <div className="font-black text-white text-base">
+              {rankingPassModal === "start"
+                ? "Iniciar Desafío Anual desde 0"
+                : "Reiniciar y Pausar Tabla Anual a 0"}
+            </div>
+            <p className="text-zinc-300 leading-relaxed">
+              {rankingPassModal === "start"
+                ? "Se guardará un respaldo del estado actual, los puntos de todos los socios arrancarán desde 0 y comenzarán a sumar para el Desafío Anual."
+                : "Se guardará una copia de seguridad automática de la tabla actual y todos los puntos volverán a 0 en pausa para preparar el siguiente Desafío Anual."}
+            </p>
+            <div>
+              <label className="block text-zinc-400 mb-1 font-bold">
+                Contraseña de Administración *
+              </label>
+              <input
+                type="password"
+                required
+                autoFocus
+                placeholder="Ingresá tu contraseña para confirmar"
+                value={rankingAdminPassword}
+                onChange={(e) => setRankingAdminPassword(e.target.value)}
+                className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRankingPassModal(null);
+                  setRankingAdminPassword("");
+                }}
+                className="px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-300 font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={processingRanking || !rankingAdminPassword.trim()}
+                className={`px-4 py-2 rounded-xl font-black cursor-pointer disabled:opacity-50 ${
+                  rankingPassModal === "start"
+                    ? "bg-lime-400 text-zinc-950"
+                    : "bg-red-500 text-white"
+                }`}
+              >
+                {processingRanking
+                  ? "Procesando..."
+                  : rankingPassModal === "start"
+                    ? "Confirmar e Iniciar"
+                    : "Confirmar Reinicio"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {resetStaffModal && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
@@ -1220,6 +1342,29 @@ export default function AdminView({
           )}
         </div>
       </div>
+
+      {/* Alerta automática cuando el Desafío Anual vence o está por vencer */}
+      {estadoFechaAnual && (
+        <div
+          className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 text-xs ${
+            estadoFechaAnual.vencido
+              ? "bg-amber-500/15 border-amber-400 text-amber-200"
+              : "bg-sky-500/15 border-sky-400/60 text-sky-200"
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <span className="font-semibold">{estadoFechaAnual.mensaje}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab("puntos")}
+            className="bg-amber-400 text-zinc-950 font-black px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
+          >
+            Ir a Tabla Anual
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS.map((t) => {
@@ -1651,42 +1796,115 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: PUNTOS & STOCK
+          PESTAÑA 2: PUNTOS & STOCK (INCLUYE DESAFÍO ANUAL Y SUS PREMIOS)
          ========================================================= */}
       {tab === "puntos" && (
         <div className="space-y-6">
-          <div className="bg-zinc-900/90 border border-lime-400/40 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="text-xs font-black uppercase text-lime-400">
-                Estado de la Tabla Anual de Puntos
+          {/* BLOQUE DEL DESAFÍO ANUAL (NOMBRE, PREMIOS, FECHA LÍMITE E INICIO/REINICIO) */}
+          <form
+            onSubmit={handleGuardarDetallesAnuales}
+            className="bg-zinc-900/90 border border-lime-400/40 rounded-2xl p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-black uppercase text-lime-400 flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5" /> Desafío Anual · Tabla
+                  General Acumulativa
+                </div>
+                <div className="text-sm font-bold text-white mt-0.5">
+                  {rankingAnualIniciado
+                    ? "ACTIVA — Todo lo que sumen los socios (incluido en desafíos semanales/mensuales) se sigue acumulando acá hasta su cierre."
+                    : "EN PAUSA — Completá el nombre, premios y fecha límite, y luego dale al OK para arrancar desde 0."}
+                </div>
               </div>
-              <div className="text-sm font-bold text-white mt-0.5">
-                {rankingAnualIniciado
-                  ? "ACTIVA — Los socios están sumando puntos en vivo"
-                  : "EN PAUSA — Esperando tu OK para arrancar desde 0"}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRankingAdminPassword("");
+                  setRankingPassModal(rankingAnualIniciado ? "reset" : "start");
+                }}
+                className={`font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  rankingAnualIniciado
+                    ? "bg-red-500/20 hover:bg-red-500/30 border border-red-500/50 text-red-300"
+                    : "bg-lime-400 hover:bg-lime-300 text-zinc-950"
+                }`}
+              >
+                {rankingAnualIniciado ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" /> Reiniciar y Pausar a 0
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" /> Dar el OK e Iniciar Ranking
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
+              <div className="lg:col-span-1">
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Nombre del Desafío Anual
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: Copa Anual CG Center 2026"
+                  value={annualForm.title}
+                  onChange={(e) =>
+                    setAnnualForm({ ...annualForm, title: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Premios del Desafío Anual (visible para todos los socios)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 1° Puesto: 1 Año Gratis · 2° Puesto: 6 Meses · 3° Puesto: Kit Suplementos"
+                  value={annualForm.prize}
+                  onChange={(e) =>
+                    setAnnualForm({ ...annualForm, prize: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Fecha límite del Desafío Anual
+                </label>
+                <input
+                  type="date"
+                  value={annualForm.endDate}
+                  onChange={(e) =>
+                    setAnnualForm({ ...annualForm, endDate: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleRankingAnual}
-              className={`font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
-                rankingAnualIniciado
-                  ? "bg-red-500/20 hover:bg-red-500/30 border border-red-500/50 text-red-300"
-                  : "bg-lime-400 hover:bg-lime-300 text-zinc-950"
-              }`}
-            >
-              {rankingAnualIniciado ? (
-                <>
-                  <RotateCcw className="w-3.5 h-3.5" /> Reiniciar y Pausar a 0
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5" /> Dar el OK e Iniciar Ranking
-                </>
-              )}
-            </button>
-          </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-400">
+                Podés editar el nombre, los premios o la fecha límite libremente
+                cuando quieras.
+              </span>
+              <button
+                type="submit"
+                disabled={savingAnnualDetails}
+                className="bg-zinc-950 hover:bg-zinc-800 border border-lime-400/50 text-lime-300 font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingAnnualDetails
+                  ? "Guardando..."
+                  : "Guardar Nombre y Premios Anuales"}
+              </button>
+            </div>
+          </form>
 
           <form
             onSubmit={handleGuardarPuntos}
@@ -2486,7 +2704,6 @@ export default function AdminView({
          ========================================================= */}
       {tab === "inicio" && (
         <div className="space-y-8">
-          {/* 1. PLANES Y ABONOS */}
           <form
             onSubmit={handleGuardarPlanes}
             className="bg-zinc-900/85 border border-lime-400/35 rounded-2xl p-5 space-y-4"
@@ -2591,7 +2808,6 @@ export default function AdminView({
             </button>
           </form>
 
-          {/* 2. IMÁGENES DEL CARRUSEL DE PORTADA */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
             <div>
               <h3 className="font-bold text-white text-base flex items-center gap-2">
@@ -2662,7 +2878,6 @@ export default function AdminView({
             </div>
           </div>
 
-          {/* 3. CLASES GRUPALES EN EL INICIO (ORDEN LUNES -> SÁBADO) */}
           <div className="space-y-3">
             <div className="px-1">
               <h3 className="font-bold text-white text-base flex items-center gap-2">
@@ -2677,7 +2892,6 @@ export default function AdminView({
             {renderFormularioYGrillaClases()}
           </div>
 
-          {/* 4. CARTELES, EVENTOS Y AVISOS */}
           <form
             onSubmit={handlePublicarCartel}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
@@ -2850,7 +3064,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 7: DESAFÍOS Y BUZÓN
+          PESTAÑA 7: DESAFÍOS SEMANALES/MENSUALES (OPCIONALES) Y BUZÓN
          ========================================================= */}
       {tab === "desafios" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2859,10 +3073,17 @@ export default function AdminView({
               onSubmit={handleCrearDesafio}
               className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3 text-xs"
             >
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Crear Desafío con
-                Premio
-              </h3>
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-400" /> Crear Desafío
+                  Corto (Semanal o Mensual)
+                </h3>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Opcional, solo cuando quieras lanzar un reto corto. Al llegar
+                  su fecha límite se corta solo, pero los puntos de los socios
+                  siguen sumándose en el Desafío Anual.
+                </p>
+              </div>
               <input
                 type="text"
                 required
@@ -2925,7 +3146,10 @@ export default function AdminView({
                     <div className="font-black text-white text-sm">
                       {ch.title}
                     </div>
-                    <div className="text-amber-300">Premio: {ch.prize}</div>
+                    <div className="text-amber-300">
+                      Premio: {ch.prize} · Cierra:{" "}
+                      {new Date(ch.endDate).toLocaleDateString("es-AR")}
+                    </div>
                   </div>
                   <button
                     type="button"

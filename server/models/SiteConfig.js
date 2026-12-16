@@ -78,9 +78,12 @@ const siteConfigSchema = new mongoose.Schema(
         linkUrl: { type: String, default: "" },
       },
     ],
-    // Control de inicio oficial del Ranking Anual (arranca cuando Admin da el OK)
+    // Control de inicio oficial, nombre, premios y fecha límite del Ranking Anual
     annualRankingStarted: { type: Boolean, default: false },
     annualRankingStartedAt: { type: Date, default: null },
+    annualChallengeTitle: { type: String, default: "" },
+    annualChallengePrize: { type: String, default: "" },
+    annualChallengeEndDate: { type: String, default: "" },
     // Respaldos automáticos generados antes de cada inicio o reseteo a 0
     rankingBackups: [
       {

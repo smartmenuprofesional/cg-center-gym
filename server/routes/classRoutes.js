@@ -196,16 +196,18 @@ router.post("/:id/book", protect, async (req, res) => {
     });
     await clase.save();
 
-    // Sumar puntos por reserva de clase si la tabla anual está activa
+    // Sumar puntos por reserva de clase si la tabla anual está activa y la admin configuró > 0 pts
     let puntosGanados = 0;
-    const config = await SiteConfig.findOne();
-    if (config?.annualTableStarted) {
-      puntosGanados = Number(config.pointValues?.classBooking ?? 15);
+    const config = await SiteConfig.findOne({ key: "main" }).lean();
+    if (config?.annualRankingStarted) {
+      puntosGanados = Number(config.pointsConfig?.classBooking ?? 15);
       if (puntosGanados > 0) {
         await User.findByIdAndUpdate(req.user._id, {
           $inc: {
             "points.weekly": puntosGanados,
             "points.monthly": puntosGanados,
+            "points.annual": puntosGanados,
+            "points.redeemable": puntosGanados,
             "points.total": puntosGanados,
           },
         });

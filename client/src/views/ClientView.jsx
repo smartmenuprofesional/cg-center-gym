@@ -198,6 +198,10 @@ export default function ClientView({
   }, [messages]);
 
   const rankingIniciado = Boolean(siteConfig?.annualRankingStarted);
+  const annualChallengeTitle = siteConfig?.annualChallengeTitle || "";
+  const annualChallengePrize = siteConfig?.annualChallengePrize || "";
+  const annualChallengeEndDate = siteConfig?.annualChallengeEndDate || "";
+
   const pointsClassBooking = siteConfig?.pointsConfig?.classBooking ?? 15;
   const pointsCommunityPost = siteConfig?.pointsConfig?.communityPost ?? 20;
 
@@ -236,7 +240,6 @@ export default function ClientView({
     const month = calMonth.getMonth();
     const primerDiaMes = new Date(year, month, 1);
     const diasEnMes = new Date(year, month + 1, 0).getDate();
-    // Lunes = 0 ... Domingo = 6
     const offsetLunes = (primerDiaMes.getDay() + 6) % 7;
 
     const celdas = [];
@@ -257,7 +260,6 @@ export default function ClientView({
     return celdas;
   }, [calMonth, hoy]);
 
-  // Fechas futuras donde el socio ya tiene reserva confirmada
   const misProximasReservas = useMemo(() => {
     const lista = [];
     classes.forEach((cls) => {
@@ -526,6 +528,7 @@ export default function ClientView({
   };
 
   const activeChallenges = challengesData?.activeChallenges || [];
+  const recentWinners = challengesData?.recentWinners || [];
   const myWins = challengesData?.myWins || [];
   const puntosCanjeablesSocio =
     user.points?.redeemable ?? user.points?.annual ?? 0;
@@ -942,7 +945,6 @@ export default function ClientView({
          ========================================================= */}
       {tab === "clases" && (
         <div className="space-y-5">
-          {/* Mis reservas próximas */}
           {misProximasReservas.length > 0 && (
             <div className="bg-zinc-900/85 border border-lime-400/35 rounded-2xl p-4 space-y-2.5">
               <div className="text-xs font-black uppercase text-lime-400">
@@ -976,7 +978,6 @@ export default function ClientView({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Calendario Mensual */}
             <div className="lg:col-span-7 bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -1037,7 +1038,6 @@ export default function ClientView({
                 </div>
               </div>
 
-              {/* Cabecera Lun - Dom */}
               <div className="grid grid-cols-7 gap-1.5 text-center">
                 {DIAS_CAL_HEADER.map((d) => (
                   <div
@@ -1049,7 +1049,6 @@ export default function ClientView({
                 ))}
               </div>
 
-              {/* Celdas del mes */}
               <div className="grid grid-cols-7 gap-1.5">
                 {celdasCalendario.map((celda, idx) => {
                   if (!celda) {
@@ -1122,7 +1121,6 @@ export default function ClientView({
               </div>
             </div>
 
-            {/* Clases del día seleccionado */}
             <div className="lg:col-span-5 bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="border-b border-zinc-800 pb-3">
                 <div className="text-[11px] font-black uppercase text-lime-400">
@@ -1249,14 +1247,39 @@ export default function ClientView({
             </div>
           ))}
 
+          {/* Ganadores proclamados en las últimas 24 horas (visible para todos) */}
+          {recentWinners.length > 0 && (
+            <div className="space-y-2.5">
+              {recentWinners.map((rw) => (
+                <div
+                  key={rw._id}
+                  className="bg-gradient-to-r from-amber-400/20 via-amber-500/10 to-zinc-900 border border-amber-400/60 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <span className="text-[10px] font-black uppercase bg-amber-400 text-zinc-950 px-2.5 py-0.5 rounded-full">
+                      🏆 Ganador Oficial · Últimas 24 hs
+                    </span>
+                    <div className="font-black text-white text-sm sm:text-base pt-1">
+                      {rw.winner?.name || "Sin participantes"} ganó "{rw.title}"
+                    </div>
+                    <div className="text-amber-300 font-semibold">
+                      Premio: {rw.prize} · Puntaje: {rw.winner?.points ?? 0} pts
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Desafíos Semanales o Mensuales Activos */}
           {activeChallenges.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {activeChallenges.map((ch) => (
                 <div
                   key={ch._id}
-                  className="bg-gradient-to-br from-lime-400/15 to-zinc-900 border border-lime-400/40 rounded-2xl p-4"
+                  className="bg-gradient-to-br from-amber-400/15 to-zinc-900 border border-amber-400/40 rounded-2xl p-4"
                 >
-                  <span className="text-[10px] font-black uppercase bg-lime-400 text-zinc-950 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-black uppercase bg-amber-400 text-zinc-950 px-2 py-0.5 rounded-full">
                     Desafío{" "}
                     {ch.period === "weekly"
                       ? "Semanal"
@@ -1267,7 +1290,7 @@ export default function ClientView({
                   <div className="font-bold text-white text-sm mt-1.5">
                     {ch.title}
                   </div>
-                  <div className="text-xs text-lime-400 font-semibold mt-0.5">
+                  <div className="text-xs text-amber-300 font-semibold mt-0.5">
                     Premio: {ch.prize}
                   </div>
                   <div className="text-[11px] text-zinc-400 mt-1">
@@ -1278,131 +1301,199 @@ export default function ClientView({
             </div>
           )}
 
+          {/* Banner oficial del Desafío Anual y sus Premios */}
+          {(annualChallengeTitle ||
+            annualChallengePrize ||
+            annualChallengeEndDate) && (
+            <div className="bg-gradient-to-r from-lime-400/15 via-zinc-900 to-zinc-900 border border-lime-400/50 rounded-2xl p-5 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-black uppercase bg-lime-400 text-zinc-950 px-2.5 py-0.5 rounded-full">
+                  Desafío Anual Oficial
+                </span>
+                {annualChallengeEndDate && (
+                  <span className="text-xs font-bold text-zinc-300">
+                    Cierre de temporada:{" "}
+                    <strong className="text-lime-400">
+                      {annualChallengeEndDate.split("-").reverse().join("/")}
+                    </strong>
+                  </span>
+                )}
+              </div>
+              {annualChallengeTitle && (
+                <h4 className="font-black text-white text-base sm:text-lg">
+                  {annualChallengeTitle}
+                </h4>
+              )}
+              {annualChallengePrize && (
+                <p className="text-xs sm:text-sm text-lime-300 font-semibold">
+                  🏆 Premios: {annualChallengePrize}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-            <h3 className="font-bold text-white text-base flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-lime-400" /> Tabla Anual de Socios
+            <h3 className="font-bold text-white text-base">
+              Tabla Anual de Socios — Todos los Socios ({ranking.length})
             </h3>
-            <div className="space-y-2">
-              {ranking.map((s, idx) => {
-                const esYo = String(s._id) === String(user._id);
-                return (
-                  <div
-                    key={s._id}
-                    className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs border ${
-                      esYo
-                        ? "bg-lime-400/15 border-lime-400/50"
-                        : "bg-zinc-950/85 border-zinc-800"
-                    }`}
-                  >
-                    <span className="font-semibold text-white">
-                      <strong className="text-lime-400 mr-2">#{idx + 1}</strong>
-                      {s.name} {esYo ? "(Vos)" : ""}
+            <p className="text-xs text-zinc-400">
+              {rankingIniciado
+                ? "Todo lo que sumás durante el año (incluidos los puntos ganados durante desafíos semanales o mensuales) se acumula en esta tabla hasta el cierre anual."
+                : "La Tabla Anual se encuentra en pausa aguardando el inicio oficial de temporada."}
+            </p>
+            <div className="divide-y divide-zinc-800">
+              {ranking.map((r, i) => (
+                <div
+                  key={r._id}
+                  className={`py-2.5 px-2 flex items-center justify-between text-xs ${
+                    String(r._id) === String(user._id)
+                      ? "bg-lime-400/10 rounded-xl font-bold"
+                      : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-6 text-zinc-400 font-black">
+                      #{i + 1}
                     </span>
-                    <span className="text-lime-400 font-black">
-                      {s.points?.annual ?? 0} pts
-                    </span>
+                    <span className="text-white">{r.name}</span>
                   </div>
-                );
-              })}
+                  <span className="font-black text-lime-400">
+                    {r.points?.annual ?? 0} pts
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 5: TIENDA, SERVICIOS Y CANJES POR PUNTOS
+          PESTAÑA 5: TIENDA Y CANJES (PRODUCTOS + SERVICIOS)
          ========================================================= */}
       {tab === "tienda" && (
-        <div className="space-y-5">
-          <div className="bg-zinc-900/85 border border-sky-400/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div>
-              <strong className="text-white text-sm">
-                Tus puntos disponibles para canje:{" "}
-                <span className="text-sky-400">
-                  {puntosCanjeablesSocio} pts
-                </span>
-              </strong>
-              <p className="text-zinc-400 mt-0.5">
-                Solicitá tus compras o canjes de premios directamente en
-                Recepción.
-              </p>
+        <div className="space-y-6">
+          <div className="bg-zinc-900/85 border border-sky-400/35 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-sky-400" /> Premios Canjeables
+                  por Puntos
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Tus puntos canjeables disponibles:{" "}
+                  <strong className="text-sky-400">
+                    {puntosCanjeablesSocio} pts
+                  </strong>
+                  . Pedí tu canje en recepción sin perder tu puesto en el
+                  Ranking Anual.
+                </p>
+              </div>
             </div>
-          </div>
 
-          {premiosCanjeables.length > 0 && (
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white text-sm">
-                Premios Canjeables por Puntos
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {premiosCanjeables.length === 0 ? (
+              <div className="text-xs text-zinc-500">
+                Por el momento no hay premios cargados para canje.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {premiosCanjeables.map((p) => {
-                  const alcanza =
-                    puntosCanjeablesSocio >= (p.redeemCostPoints || 0);
+                  const alcanza = puntosCanjeablesSocio >= p.redeemCostPoints;
                   return (
                     <div
                       key={p._id}
-                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
+                      className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex flex-col justify-between gap-2"
                     >
-                      <div className="font-bold text-white">{p.name}</div>
-                      <div className="text-amber-300 font-black">
-                        Canje: {p.redeemCostPoints} pts
+                      <div>
+                        <div className="text-[11px] uppercase text-zinc-500 font-bold">
+                          {CATEGORIA_LABEL[p.category] || p.category}
+                        </div>
+                        <div className="font-bold text-white text-sm mt-0.5">
+                          {p.name}
+                        </div>
                       </div>
-                      <div
-                        className={`text-[11px] font-semibold ${
-                          alcanza ? "text-emerald-400" : "text-zinc-500"
-                        }`}
-                      >
-                        {alcanza
-                          ? "✓ Te alcanzan tus puntos"
-                          : `Te faltan ${(p.redeemCostPoints || 0) - puntosCanjeablesSocio} pts`}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-zinc-900">
+                        <span className="text-sm font-black text-sky-400">
+                          {p.redeemCostPoints} pts
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                            !p.isAvailable
+                              ? "bg-red-500/20 text-red-300"
+                              : alcanza
+                                ? "bg-lime-400/20 text-lime-300"
+                                : "bg-zinc-800 text-zinc-400"
+                          }`}
+                        >
+                          {!p.isAvailable
+                            ? "Sin stock"
+                            : alcanza
+                              ? "¡Te alcanza! Canjeá en recepción"
+                              : `Te faltan ${p.redeemCostPoints - puntosCanjeablesSocio} pts`}
+                        </span>
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {productosCatalogo.length > 0 && (
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white text-sm">
-                Suplementos, Cantina e Indumentaria
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {productosCatalogo.map((p) => (
-                  <div
-                    key={p._id}
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
-                  >
-                    <div className="text-[10px] uppercase text-zinc-400">
-                      {CATEGORIA_LABEL[p.category] || "Producto"}
-                    </div>
-                    <div className="font-bold text-white">{p.name}</div>
-                    <div className="text-lime-400 font-black">
-                      ${p.price.toLocaleString("es-AR")}{" "}
-                      <span className="text-zinc-400 font-normal">
-                        · +{p.pointsAwarded} pts
-                      </span>
-                    </div>
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <ShoppingBag className="w-4 h-4 text-lime-400" /> Catálogo de
+              Productos y Precios
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {productosCatalogo.map((p) => (
+                <div
+                  key={p._id}
+                  className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="uppercase text-zinc-500 font-bold">
+                      {CATEGORIA_LABEL[p.category] || p.category}
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        p.isAvailable ? "text-emerald-400" : "text-red-400"
+                      }`}
+                    >
+                      {p.isAvailable ? "Disponible" : "Agotado"}
+                    </span>
                   </div>
-                ))}
-              </div>
+                  <div className="font-bold text-white text-sm">{p.name}</div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-base font-black text-lime-400">
+                      ${p.price.toLocaleString("es-AR")}
+                    </span>
+                    {rankingIniciado && (p.pointsAwarded || 0) > 0 && (
+                      <span className="text-[11px] bg-lime-400/15 text-lime-300 font-bold px-2 py-0.5 rounded-full">
+                        +{p.pointsAwarded} pts
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
-          )}
+          </div>
 
           {serviciosCatalogo.length > 0 && (
-            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
-              <h3 className="font-bold text-white text-sm">
-                Servicios del Gimnasio
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+              <h3 className="font-bold text-white text-base">
+                Servicios del Gimnasio (Nutrición, Masajes, Gabinete)
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {serviciosCatalogo.map((s) => (
                   <div
                     key={s._id}
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
+                    className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-1"
                   >
-                    <div className="font-bold text-white">{s.name}</div>
-                    <div className="text-sky-400 font-black">
+                    <div className="text-[10px] font-black uppercase text-sky-400">
+                      Servicio · Consultá turnos en recepción
+                    </div>
+                    <div className="font-bold text-white text-sm">{s.name}</div>
+                    <div className="text-base font-black text-lime-400">
                       ${s.price.toLocaleString("es-AR")}
                     </div>
                   </div>
@@ -1414,155 +1505,207 @@ export default function ClientView({
       )}
 
       {/* =========================================================
-          PESTAÑA 6: CONSULTAS A RECEPCIÓN/PROFES Y BUZÓN
+          PESTAÑA 6: CONSULTAS Y BUZÓN
          ========================================================= */}
       {tab === "consultas" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <h3 className="font-bold text-white text-sm">
-              Consulta Rápida (Recepción o Profesores)
-            </h3>
-            <form onSubmit={handleEnviarConsulta} className="space-y-3 text-xs">
-              <select
-                value={msgTargetRole}
-                onChange={(e) => setMsgTargetRole(e.target.value)}
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              >
-                <option value="employee">
-                  Recepción (Cuotas, turnos, limpieza, horarios)
-                </option>
-                <option value="trainer">
-                  Profesores (Ejercicios, técnica, rutinas)
-                </option>
-              </select>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-4">
+            <form
+              onSubmit={handleEnviarConsulta}
+              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
+            >
+              <h3 className="font-bold text-white text-base">
+                Consulta Directa a Recepción o Profesores
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Elegí a quién va dirigida tu consulta y te responderán por este
+                mismo medio.
+              </p>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMsgTargetRole("employee")}
+                  className={`py-2.5 px-3 rounded-xl font-bold border cursor-pointer ${
+                    msgTargetRole === "employee"
+                      ? "bg-lime-400 text-zinc-950 border-lime-400"
+                      : "bg-zinc-950 border-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  Para Recepción / Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMsgTargetRole("trainer")}
+                  className={`py-2.5 px-3 rounded-xl font-bold border cursor-pointer ${
+                    msgTargetRole === "trainer"
+                      ? "bg-lime-400 text-zinc-950 border-lime-400"
+                      : "bg-zinc-950 border-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  Para Profesores
+                </button>
+              </div>
 
               <textarea
                 rows={3}
                 required
+                placeholder="Escribí tu consulta sobre cuotas, horarios, clases o ejercicios..."
                 value={coachMsg}
                 onChange={(e) => setCoachMsg(e.target.value)}
-                placeholder="Escribí tu consulta o aviso acá..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 outline-none resize-none"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
               />
-
               <button
                 type="submit"
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" /> Enviar Consulta
               </button>
             </form>
 
-            {localMessages.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-zinc-800">
-                <div className="text-[11px] font-bold text-zinc-400">
-                  Tus consultas recientes (24 hs):
-                </div>
-                {localMessages.map((m) => (
-                  <div
-                    key={m._id}
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-1.5"
-                  >
-                    <p className="text-zinc-200">{m.body}</p>
-                    {(m.replies || []).map((r, i) => (
-                      <div
-                        key={i}
-                        className="pl-2.5 border-l-2 border-lime-400 text-lime-300"
-                      >
-                        <strong>{r.sender?.name || "Staff"}:</strong> {r.body}
-                      </div>
-                    ))}
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h4 className="font-bold text-white text-sm">
+                Historial de Consultas y Respuestas ({localMessages.length})
+              </h4>
+              <div className="space-y-3 max-h-96 overflow-y-auto">
+                {localMessages.length === 0 ? (
+                  <div className="text-xs text-zinc-500">
+                    Aún no enviaste consultas.
                   </div>
-                ))}
+                ) : (
+                  localMessages.map((m) => (
+                    <div
+                      key={m._id}
+                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span className="font-bold text-lime-400">
+                          {m.targetRole === "trainer"
+                            ? "Para Profesores"
+                            : "Para Recepción"}
+                        </span>
+                        <span>
+                          {new Date(m.createdAt).toLocaleDateString("es-AR")}
+                        </span>
+                      </div>
+                      <p className="text-zinc-200">{m.body}</p>
+
+                      {(m.replies || []).map((rep, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-zinc-900 border-l-2 border-lime-400 p-2.5 rounded-r-lg text-zinc-300"
+                        >
+                          <div className="text-[10px] font-bold text-lime-400">
+                            Respuesta de {rep.senderName || "CG Center Gym"}:
+                          </div>
+                          <p>{rep.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ))
+                )}
               </div>
-            )}
+            </div>
           </div>
 
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <h3 className="font-bold text-white text-sm">
-              Buzón de Sugerencias y Reclamos (Administración)
+          <form
+            onSubmit={handleEnviarBuzon}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3 h-fit"
+          >
+            <h3 className="font-bold text-white text-base">
+              Buzón de Sugerencias y Quejas
             </h3>
-            <form onSubmit={handleEnviarBuzon} className="space-y-3 text-xs">
-              <select
-                value={fbCategory}
-                onChange={(e) => setFbCategory(e.target.value)}
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              >
-                <option value="sugerencia">Sugerencia de mejora</option>
-                <option value="reclamo">Reclamo / Inconveniente</option>
-                <option value="felicitacion">Felicitación al equipo</option>
-              </select>
-
-              <textarea
-                rows={3}
-                required
-                value={fbText}
-                onChange={(e) => setFbText(e.target.value)}
-                placeholder="Contanos tu sugerencia o reclamo..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 outline-none resize-none"
+            <p className="text-xs text-zinc-400">
+              Tu mensaje llega directamente a la Administración del gimnasio.
+            </p>
+            <select
+              value={fbCategory}
+              onChange={(e) => setFbCategory(e.target.value)}
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+            >
+              <option value="sugerencia">Sugerencia o idea</option>
+              <option value="queja">Queja o reclamo</option>
+              <option value="felicitacion">Felicitación</option>
+            </select>
+            <textarea
+              rows={4}
+              required
+              placeholder="Contanos qué podemos mejorar..."
+              value={fbText}
+              onChange={(e) => setFbText(e.target.value)}
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+            />
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={fbAnon}
+                onChange={(e) => setFbAnon(e.target.checked)}
               />
-
-              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fbAnon}
-                  onChange={(e) => setFbAnon(e.target.checked)}
-                />
-                <span>Enviar de forma anónima</span>
-              </label>
-
-              <button
-                type="submit"
-                className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black px-4 py-2.5 rounded-xl cursor-pointer"
-              >
-                Enviar a Administración
-              </button>
-            </form>
-          </div>
+              <span>Enviar de forma anónima</span>
+            </label>
+            <button
+              type="submit"
+              className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              Enviar al Buzón
+            </button>
+          </form>
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 7: MI PERFIL, AVATAR Y CAMBIO DE CONTRASEÑA
+          PESTAÑA 7: MI PERFIL
          ========================================================= */}
       {tab === "perfil" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form
             onSubmit={handleGuardarPerfil}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4 text-xs"
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
           >
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <User className="w-4 h-4 text-lime-400" /> Mis Datos Personales y
+              Foto
+            </h3>
+
             <div className="flex items-center gap-4">
               {user.avatar?.url ? (
                 <img
                   src={user.avatar.url}
                   alt={user.name}
-                  className="w-16 h-16 rounded-2xl object-cover border border-lime-400/50"
+                  className="w-16 h-16 rounded-full object-cover border-2 border-lime-400"
                 />
               ) : (
-                <div className="w-16 h-16 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center font-black text-lime-400 text-lg">
-                  {(user.name || "CG").slice(0, 2).toUpperCase()}
+                <div className="w-16 h-16 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xl text-lime-400">
+                  {user.name?.charAt(0).toUpperCase()}
                 </div>
               )}
 
-              <div>
-                <div className="font-bold text-white text-sm">{user.name}</div>
-                <div className="text-zinc-400">DNI: {user.dni || "S/D"}</div>
-                <label className="mt-1.5 inline-flex items-center gap-1.5 bg-zinc-950 border border-zinc-700 hover:border-lime-400 text-lime-300 px-3 py-1.5 rounded-xl cursor-pointer">
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>
-                    {uploadingAvatar ? "Subiendo..." : "Cambiar Foto"}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,.heic,.heif"
-                    className="hidden"
-                    onChange={(e) => handleSubirFotoPerfil(e.target.files?.[0])}
-                  />
-                </label>
-              </div>
+              <label className="bg-zinc-950 border border-zinc-700 hover:border-lime-400 text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
+                <Camera className="w-4 h-4 text-lime-400" />
+                <span>
+                  {uploadingAvatar ? "Subiendo..." : "Cambiar Foto de Perfil"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  disabled={uploadingAvatar}
+                  onChange={(e) => handleSubirFotoPerfil(e.target.files?.[0])}
+                  className="hidden"
+                />
+              </label>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">DNI</label>
+                <input
+                  type="text"
+                  disabled
+                  value={user.dni || ""}
+                  className="w-full bg-zinc-950/60 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-zinc-500"
+                />
+              </div>
+
               <div>
                 <label className="block text-zinc-400 mb-1">
                   Nombre y Apellido
@@ -1574,7 +1717,7 @@ export default function ClientView({
                   onChange={(e) =>
                     setProfileForm({ ...profileForm, name: e.target.value })
                   }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
                 />
               </div>
 
@@ -1584,25 +1727,27 @@ export default function ClientView({
                 </label>
                 <input
                   type="text"
+                  placeholder="Ej: 381 555-1234"
                   value={profileForm.phone}
                   onChange={(e) =>
                     setProfileForm({ ...profileForm, phone: e.target.value })
                   }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
                 />
               </div>
 
               <div>
                 <label className="block text-zinc-400 mb-1">
-                  Correo electrónico
+                  Correo Electrónico
                 </label>
                 <input
                   type="email"
+                  placeholder="tu@correo.com"
                   value={profileForm.email}
                   onChange={(e) =>
                     setProfileForm({ ...profileForm, email: e.target.value })
                   }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
                 />
               </div>
             </div>
@@ -1610,52 +1755,87 @@ export default function ClientView({
             <button
               type="submit"
               disabled={savingProfile}
-              className="bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5" />
+              <Save className="w-4 h-4" />
               {savingProfile ? "Guardando..." : "Guardar Datos"}
             </button>
           </form>
 
-          <div className="space-y-4">
+          <div className="space-y-6">
             <form
               onSubmit={handleCambiarClave}
-              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3 text-xs"
+              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
             >
-              <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-lime-400" /> Cambiar Mi
+              <h3 className="font-bold text-white text-base flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-400" /> Cambiar Mi
                 Contraseña
               </h3>
-              <input
-                type="password"
-                required
-                placeholder="Contraseña actual"
-                value={passForm.currentPassword}
-                onChange={(e) =>
-                  setPassForm({ ...passForm, currentPassword: e.target.value })
-                }
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <input
-                type="password"
-                required
-                placeholder="Nueva contraseña (mín. 4 caracteres)"
-                value={passForm.newPassword}
-                onChange={(e) =>
-                  setPassForm({ ...passForm, newPassword: e.target.value })
-                }
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <button
-                type="submit"
-                disabled={savingPass}
-                className="bg-zinc-800 hover:bg-zinc-700 text-lime-400 font-bold px-4 py-2.5 rounded-xl cursor-pointer"
-              >
-                {savingPass ? "Actualizando..." : "Actualizar Contraseña"}
-              </button>
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-zinc-400 mb-1">
+                    Contraseña Actual
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passForm.currentPassword}
+                    onChange={(e) =>
+                      setPassForm({
+                        ...passForm,
+                        currentPassword: e.target.value,
+                      })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">
+                    Nueva Contraseña (mínimo 4 caracteres)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passForm.newPassword}
+                    onChange={(e) =>
+                      setPassForm({ ...passForm, newPassword: e.target.value })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingPass}
+                  className="bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
+                >
+                  {savingPass ? "Actualizando..." : "Actualizar Contraseña"}
+                </button>
+
+                {onOpenChangePassword && (
+                  <button
+                    type="button"
+                    onClick={onOpenChangePassword}
+                    className="text-xs text-zinc-400 hover:text-white underline cursor-pointer"
+                  >
+                    Abrir asistente de clave
+                  </button>
+                )}
+              </div>
             </form>
 
-            <InstallAppButton />
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-2">
+              <h3 className="font-bold text-white text-sm">
+                Acceso Directo en tu Celular
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Instalá la app de CG Center Gym en la pantalla principal de tu
+                teléfono para entrar más rápido.
+              </p>
+              <InstallAppButton />
+            </div>
           </div>
         </div>
       )}

@@ -142,16 +142,83 @@ const calcularRankingDesafio = async (challengeDoc) => {
     .filter(Boolean);
 };
 
+// Cierra automáticamente los desafíos semanales o mensuales cuya fecha límite ya pasó
+const cerrarDesafiosVencidosAutomatico = async () => {
+  const vencidos = await Challenge.find({
+    status: "active",
+    endDate: { $lte: new Date() },
+  });
+
+  for (const ch of vencidos) {
+    const tabla = await calcularRankingDesafio(ch);
+    const lider = tabla[0] || null;
+    const puntosGanador = lider ? lider.points : 0;
+
+    ch.status = "completed";
+    ch.winner = {
+      user: lider?._id || null,
+      name: lider?.name || "Sin participantes",
+      points: puntosGanador,
+      closedAt: new Date(),
+    };
+    await ch.save();
+  }
+};
+
 // =========================================================
-// 0. INICIO Y REINICIO DEL RANKING ANUAL (CON CONTRASEÑA Y RESPALDO)
+// 0. INICIO, EDICIÓN DE PREMIOS Y REINICIO DEL RANKING ANUAL
 // =========================================================
+router.put(
+  "/ranking/annual-details",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const {
+        annualChallengeTitle,
+        annualChallengePrize,
+        annualChallengeEndDate,
+      } = req.body;
+
+      const config = await SiteConfig.findOneAndUpdate(
+        { key: "main" },
+        {
+          $set: {
+            annualChallengeTitle: String(annualChallengeTitle || "").trim(),
+            annualChallengePrize: String(annualChallengePrize || "").trim(),
+            annualChallengeEndDate: String(annualChallengeEndDate || "").trim(),
+          },
+        },
+        { new: true, upsert: true },
+      );
+
+      res.json({
+        ok: true,
+        annualChallengeTitle: config.annualChallengeTitle,
+        annualChallengePrize: config.annualChallengePrize,
+        annualChallengeEndDate: config.annualChallengeEndDate,
+      });
+    } catch (error) {
+      res
+        .status(500)
+        .json({ error: "No se pudieron guardar los datos del Desafío Anual." });
+    }
+  },
+);
+
 router.post(
   "/ranking/start",
   protect,
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
-      const { password } = req.body;
+      const {
+        password,
+        annualChallengeTitle,
+        annualChallengePrize,
+        annualChallengeEndDate,
+      } = req.body;
+
       if (!password || !String(password).trim()) {
         return res.status(400).json({
           error: "Ingresá tu contraseña de Administración para confirmar.",
@@ -190,14 +257,25 @@ router.post(
       );
 
       const ahora = new Date();
+      const updateFields = {
+        annualRankingStarted: true,
+        annualRankingStartedAt: ahora,
+      };
+      if (annualChallengeTitle !== undefined) {
+        updateFields.annualChallengeTitle = String(annualChallengeTitle).trim();
+      }
+      if (annualChallengePrize !== undefined) {
+        updateFields.annualChallengePrize = String(annualChallengePrize).trim();
+      }
+      if (annualChallengeEndDate !== undefined) {
+        updateFields.annualChallengeEndDate = String(
+          annualChallengeEndDate,
+        ).trim();
+      }
+
       const config = await SiteConfig.findOneAndUpdate(
         { key: "main" },
-        {
-          $set: {
-            annualRankingStarted: true,
-            annualRankingStartedAt: ahora,
-          },
-        },
+        { $set: updateFields },
         { new: true, upsert: true },
       );
 
@@ -205,6 +283,9 @@ router.post(
         ok: true,
         annualRankingStarted: true,
         annualRankingStartedAt: config.annualRankingStartedAt,
+        annualChallengeTitle: config.annualChallengeTitle,
+        annualChallengePrize: config.annualChallengePrize,
+        annualChallengeEndDate: config.annualChallengeEndDate,
       });
     } catch (error) {
       res.status(500).json({ error: "No se pudo iniciar el Ranking Anual." });
@@ -924,7 +1005,10 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
     let pts = 0;
     let desc = "";
 
-    if (promoType === "ig_story") {
+    if (promoType === "on_time_renewal") {
+      pts = reglas.onTimeRenewal;
+      desc = `Bono Cuota al Día (+${pts} pts)`;
+    } else if (promoType === "ig_story") {
       if ((client.promoTracking.igStoryDates || []).includes(hoyStr)) {
         return res
           .status(400)
@@ -991,6 +1075,7 @@ router.post(
 // =========================================================
 router.get("/points-config", protect, async (req, res) => {
   try {
+    await cerrarDesafiosVencidosAutomatico();
     const [pointsConfig, activeCount] = await Promise.all([
       obtenerReglasPuntos(),
       Challenge.countDocuments({ status: "active" }),
@@ -1013,6 +1098,7 @@ router.put(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      await cerrarDesafiosVencidosAutomatico();
       const desafioActivo = await Challenge.findOne({
         status: "active",
         endDate: { $gt: new Date() },
@@ -1577,10 +1663,12 @@ router.post("/staff-chat/:id/dismiss-popup", protect, async (req, res) => {
 });
 
 // =========================================================
-// 5. DESAFÍOS (PUNTOS CONTADOS DESDE EL INICIO DEL DESAFÍO HASTA SU CIERRE)
+// 5. DESAFÍOS SEMANALES / MENSUALES (SE CORTAN AL VENCER, EL ANUAL SIGUE)
 // =========================================================
 router.get("/challenges", protect, async (req, res) => {
   try {
+    await cerrarDesafiosVencidosAutomatico();
+
     const rawActive = await Challenge.find({ status: "active" })
       .sort({ createdAt: -1 })
       .lean();
@@ -1593,6 +1681,16 @@ router.get("/challenges", protect, async (req, res) => {
     );
 
     const hasActiveChallenge = activeChallenges.length > 0;
+    const hace24Hs = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    // Ganadores proclamados en las últimas 24 horas visibles para todos
+    const recentWinners = await Challenge.find({
+      status: "completed",
+      "winner.closedAt": { $gte: hace24Hs },
+    })
+      .sort({ "winner.closedAt": -1 })
+      .limit(10)
+      .lean();
 
     if (req.user.role === "client") {
       const myWins = await Challenge.find({
@@ -1606,6 +1704,7 @@ router.get("/challenges", protect, async (req, res) => {
         ok: true,
         hasActiveChallenge,
         activeChallenges,
+        recentWinners,
         myWins,
         history: [],
       });
@@ -1619,6 +1718,7 @@ router.get("/challenges", protect, async (req, res) => {
       ok: true,
       hasActiveChallenge,
       activeChallenges,
+      recentWinners,
       myWins: [],
       history,
     });
@@ -1633,11 +1733,13 @@ router.post(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      await cerrarDesafiosVencidosAutomatico();
+
       const { title, description, period, prize, endDate, durationDays } =
         req.body;
       if (!title || !period || !prize || (!endDate && !durationDays)) {
         return res.status(400).json({
-          error: "Completá título, período, premio y duración/fecha de cierre.",
+          error: "Completá título, período, premio y fecha de cierre.",
         });
       }
 
