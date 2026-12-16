@@ -244,18 +244,14 @@ export default function ClientView({
     }
   };
 
-  // --- Handlers de Clases ---
+  // --- Handlers de Clases (sincronizados con dateBookings y date) ---
   const handleReservar = async (cls) => {
     const fecha = bookingDates[cls._id] || hoy;
     try {
       const { data } = await api.post(`/classes/${cls._id}/book`, {
-        dateStr: fecha,
+        date: fecha,
       });
-      notificar(
-        data.pointsEarned > 0
-          ? `¡Lugar reservado! Ganaste +${data.pointsEarned} pts`
-          : "¡Lugar reservado con éxito!",
-      );
+      notificar(data.mensaje || "¡Lugar reservado con éxito!");
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "No se pudo reservar");
@@ -266,7 +262,7 @@ export default function ClientView({
     setConfirmCancel({
       clsId,
       dateStr,
-      message: `¿Querés cancelar tu reserva del ${dateStr}? Se descontarán los puntos sumados por esa reserva.`,
+      message: `¿Querés cancelar tu reserva del ${dateStr}?`,
     });
   };
 
@@ -275,11 +271,11 @@ export default function ClientView({
     const { clsId, dateStr } = confirmCancel;
     setConfirmCancel(null);
     try {
-      await api.delete(`/classes/${clsId}/book/${dateStr}`);
+      await api.post(`/classes/${clsId}/cancel`, { date: dateStr });
       notificar("Reserva cancelada");
       onRefresh();
-    } catch {
-      notificar("Error al cancelar");
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al cancelar");
     }
   };
 
@@ -357,7 +353,7 @@ export default function ClientView({
     try {
       const fd = new FormData();
       fd.append("imagen", file);
-      await api.put("/auth/avatar", fd);
+      await api.post(`/ops/clients/${user._id}/avatar`, fd);
       notificar("¡Foto de perfil actualizada!");
       onRefresh();
     } catch {
@@ -401,6 +397,7 @@ export default function ClientView({
     { id: "consultas", label: "Consultas y Buzón", icon: MessageSquare },
     { id: "perfil", label: "Mi Perfil", icon: User },
   ];
+
   return (
     <div className="space-y-6">
       <ConfirmModal
@@ -807,13 +804,14 @@ export default function ClientView({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {classes.map((cls) => {
             const fechaElegida = bookingDates[cls._id] || hoy;
-            const reservasFecha = (cls.bookings || []).filter(
-              (b) => b.dateStr === fechaElegida,
+            const reservasFecha = (cls.dateBookings || []).filter(
+              (b) => b.date === fechaElegida,
             );
             const yaAnotado = reservasFecha.some(
               (b) => String(b.user?._id || b.user) === String(user._id),
             );
             const cupoActual = reservasFecha.length;
+            const cupoMaximo = cls.capacity || cls.maxCapacity || 15;
 
             return (
               <div
@@ -821,16 +819,23 @@ export default function ClientView({
                 className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
               >
                 <div>
-                  <div className="text-xs font-bold text-lime-400">
-                    {cls.dayOfWeek} · {cls.startTime} hs
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-lime-400">
+                      {cls.dayOfWeek} · {cls.startTime} hs
+                    </span>
+                    {cls.price && (
+                      <span className="text-[11px] font-bold bg-sky-500/15 text-sky-400 px-2 py-0.5 rounded-lg">
+                        {cls.price}
+                      </span>
+                    )}
                   </div>
-                  <div className="font-bold text-white text-base">
+                  <div className="font-bold text-white text-base mt-0.5">
                     {cls.title}
                   </div>
                   <div className="text-xs text-zinc-400 mt-0.5">
                     Profe: {cls.trainer?.name || "Equipo CG"} · Cupos:{" "}
                     <strong className="text-white">
-                      {cupoActual}/{cls.maxCapacity}
+                      {cupoActual}/{cupoMaximo}
                     </strong>
                   </div>
                 </div>

@@ -37,6 +37,7 @@ const sumarPuntosGlobales = (userDoc, pts) => {
   userDoc.points.redeemable = (userDoc.points.redeemable || 0) + pts;
   userDoc.points.total = (userDoc.points.total || 0) + pts;
 };
+
 const puedeGestionarCatalogo = (user) =>
   ["admin", "superadmin"].includes(user.role) ||
   Boolean(user.permissions?.canManageStock || user.permissions?.canGivePoints);
@@ -45,6 +46,7 @@ const obtenerReglasPuntos = async () => {
   const config = await SiteConfig.findOne({ key: "main" }).lean();
   return {
     annualRankingStarted: Boolean(config?.annualRankingStarted),
+    onTimeRenewal: config?.pointsConfig?.onTimeRenewal ?? 100,
     googleReview: config?.pointsConfig?.googleReview ?? 50,
     igStory: config?.pointsConfig?.igStory ?? 10,
     classBooking: config?.pointsConfig?.classBooking ?? 15,
@@ -449,6 +451,32 @@ router.put(
   },
 );
 
+router.put(
+  "/staff/:id/password",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  async (req, res) => {
+    try {
+      const { newPassword } = req.body;
+      if (!newPassword || String(newPassword).trim().length < 4) {
+        return res
+          .status(400)
+          .json({ error: "La nueva clave debe tener al menos 4 caracteres." });
+      }
+      const staff = await User.findById(req.params.id);
+      if (!staff) {
+        return res.status(404).json({ error: "Integrante no encontrado." });
+      }
+      const salt = await bcrypt.genSalt(10);
+      staff.password = await bcrypt.hash(String(newPassword).trim(), salt);
+      await staff.save();
+      res.json({ ok: true, mensaje: `Clave de ${staff.name} actualizada` });
+    } catch (error) {
+      res.status(500).json({ error: "Error al actualizar la contraseña." });
+    }
+  },
+);
+
 router.delete(
   "/staff/:id",
   protect,
@@ -490,6 +518,7 @@ router.post("/clients", protect, async (req, res) => {
       .trim()
       .toLowerCase();
     const rawPassword = String(req.body.password || "").trim();
+    const assignedTrainer = req.body.assignedTrainer || null;
 
     if (!name || name.length < 3) {
       return res
@@ -534,6 +563,7 @@ router.post("/clients", protect, async (req, res) => {
       phone,
       email: emailRaw || undefined,
       password: passwordHash,
+      assignedTrainer,
       role: "client",
       approvalStatus: "approved",
       acceptedTermsAt: new Date(),
@@ -546,8 +576,9 @@ router.post("/clients", protect, async (req, res) => {
       },
     });
 
-    const socioSafe = nuevoSocio.toObject();
-    delete socioSafe.password;
+    const socioSafe = await User.findById(nuevoSocio._id)
+      .select("-password")
+      .populate("assignedTrainer", "name positionTitle avatar");
 
     res.status(201).json({ ok: true, client: socioSafe });
   } catch (error) {
@@ -574,13 +605,16 @@ router.put("/clients/:id", protect, async (req, res) => {
       return res.status(404).json({ error: "Socio no encontrado." });
     }
 
-    const { name, phone, email, dni } = req.body;
+    const { name, phone, email, dni, assignedTrainer } = req.body;
 
     if (name !== undefined && String(name).trim().length >= 3) {
       client.name = String(name).trim();
     }
     if (phone !== undefined) {
       client.phone = String(phone).trim();
+    }
+    if (assignedTrainer !== undefined && esStaffAutorizado) {
+      client.assignedTrainer = assignedTrainer || null;
     }
     if (email !== undefined) {
       const emailLimpio = String(email).trim().toLowerCase();
@@ -953,145 +987,8 @@ router.post(
 );
 
 // =========================================================
-// 3. PRODUCTOS, CONTROL DE STOCK, REGLAS DE PUNTOS, VENTAS Y CANJES
+// 3. REGLAS DE PUNTOS, PRODUCTOS, SERVICIOS, VENTAS Y CANJES
 // =========================================================
-router.get("/products", protect, async (req, res) => {
-  try {
-    const products = await Product.find({ isActive: { $ne: false } }).sort({
-      category: 1,
-      name: 1,
-    });
-    res.json({ ok: true, products });
-  } catch (error) {
-    res.status(500).json({ error: "Error al cargar productos." });
-  }
-});
-
-router.post("/products", protect, async (req, res) => {
-  try {
-    const puedeStock =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canManageStock === true;
-
-    if (!puedeStock) {
-      return res.status(403).json({
-        error: "No tenés permiso habilitado para cargar productos o stock.",
-      });
-    }
-
-    const {
-      name,
-      category,
-      stock,
-      price,
-      pointsAwarded,
-      isRedeemable,
-      redeemCostPoints,
-    } = req.body;
-
-    if (!name || price === undefined) {
-      return res
-        .status(400)
-        .json({ error: "Nombre y precio son obligatorios." });
-    }
-
-    const product = await Product.create({
-      name: name.trim(),
-      category: category || "suplementos",
-      stock: Math.max(0, Number(stock) || 0),
-      price: Number(price),
-      pointsAwarded: Number(pointsAwarded) || 0,
-      isRedeemable: Boolean(isRedeemable),
-      redeemCostPoints: Number(redeemCostPoints) || 0,
-      isActive: true,
-    });
-    res.status(201).json({ ok: true, product });
-  } catch (error) {
-    res.status(500).json({ error: "No se pudo crear el producto." });
-  }
-});
-
-router.put("/products/:id", protect, async (req, res) => {
-  try {
-    const puedeStock =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canManageStock === true;
-
-    if (!puedeStock) {
-      return res.status(403).json({
-        error: "No tenés permiso habilitado para editar stock o productos.",
-      });
-    }
-
-    const productoActual = await Product.findById(req.params.id);
-    if (!productoActual) {
-      return res.status(404).json({ error: "Producto no encontrado." });
-    }
-
-    const hayDesafioActivo = await Challenge.countDocuments({
-      status: "active",
-    });
-    const cambiaPuntosGanados =
-      req.body.pointsAwarded !== undefined &&
-      Number(req.body.pointsAwarded) !== Number(productoActual.pointsAwarded);
-    const cambiaCostoCanje =
-      req.body.redeemCostPoints !== undefined &&
-      Number(req.body.redeemCostPoints) !==
-        Number(productoActual.redeemCostPoints);
-
-    if (hayDesafioActivo > 0 && (cambiaPuntosGanados || cambiaCostoCanje)) {
-      return res.status(400).json({
-        error:
-          "Hay un desafío activo: no se pueden modificar los puntos de los productos hasta que finalice.",
-      });
-    }
-
-    const update = {};
-    if (req.body.name !== undefined) update.name = req.body.name.trim();
-    if (req.body.category !== undefined) update.category = req.body.category;
-    if (req.body.stock !== undefined)
-      update.stock = Math.max(0, Number(req.body.stock) || 0);
-    if (req.body.price !== undefined) update.price = Number(req.body.price);
-    if (req.body.pointsAwarded !== undefined) {
-      update.pointsAwarded = Number(req.body.pointsAwarded);
-    }
-    if (req.body.isRedeemable !== undefined) {
-      update.isRedeemable = Boolean(req.body.isRedeemable);
-    }
-    if (req.body.redeemCostPoints !== undefined) {
-      update.redeemCostPoints = Number(req.body.redeemCostPoints);
-    }
-
-    const updated = await Product.findByIdAndUpdate(
-      req.params.id,
-      { $set: update },
-      { new: true },
-    );
-    res.json({ ok: true, product: updated });
-  } catch (error) {
-    res.status(500).json({ error: "No se pudo actualizar el producto." });
-  }
-});
-
-router.delete("/products/:id", protect, async (req, res) => {
-  try {
-    const puedeStock =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canManageStock === true;
-
-    if (!puedeStock) {
-      return res.status(403).json({
-        error: "No tenés permiso habilitado para eliminar productos.",
-      });
-    }
-
-    await Product.findByIdAndUpdate(req.params.id, { isActive: false });
-    res.json({ ok: true });
-  } catch (error) {
-    res.status(500).json({ error: "No se pudo eliminar el producto." });
-  }
-});
-
 router.get("/points-config", protect, async (req, res) => {
   try {
     const [pointsConfig, activeCount] = await Promise.all([
@@ -1110,9 +1007,6 @@ router.get("/points-config", protect, async (req, res) => {
   }
 });
 
-// =========================================================
-// CONFIGURACIÓN DE PUNTOS (ACEPTA 0 EN TODOS LOS CAMPOS)
-// =========================================================
 router.put(
   "/points-config",
   protect,
@@ -1182,9 +1076,6 @@ router.put(
   },
 );
 
-// =========================================================
-// PRODUCTOS Y SERVICIOS (PÚBLICO PARA SOCIOS SIN STOCK INTERNO)
-// =========================================================
 router.get("/products", protect, async (req, res) => {
   try {
     const productos = await Product.find({ isActive: { $ne: false } }).sort({
@@ -1193,7 +1084,6 @@ router.get("/products", protect, async (req, res) => {
       name: 1,
     });
 
-    // Al cliente NO se le envía la cantidad numérica de stock, solo si está disponible
     if (req.user.role === "client") {
       const publicList = productos.map((p) => ({
         _id: p._id,
@@ -1245,9 +1135,7 @@ router.post("/products", protect, async (req, res) => {
       itemType: esServicio ? "service" : "product",
       category: esServicio ? "servicios" : category || "suplementos",
       stock: stock !== undefined ? Math.max(0, Number(stock)) : 1,
-      price: esServicio
-        ? Math.max(0, Number(price) || 0)
-        : Math.max(0, Number(price) || 0),
+      price: Math.max(0, Number(price) || 0),
       pointsAwarded: esServicio ? 0 : Math.max(0, Number(pointsAwarded) || 0),
       isRedeemable: esServicio ? false : Boolean(isRedeemable),
       redeemCostPoints: esServicio
@@ -1327,12 +1215,13 @@ router.delete("/products/:id", protect, async (req, res) => {
       });
     }
 
-    await Product.findByIdAndDelete(req.params.id);
+    await Product.findByIdAndUpdate(req.params.id, { isActive: false });
     res.json({ ok: true });
   } catch (error) {
     res.status(500).json({ error: "Error al eliminar ítem." });
   }
 });
+
 router.post("/transactions", protect, async (req, res) => {
   try {
     const puedeOperar =
@@ -1974,7 +1863,7 @@ router.post(
 router.post(
   "/super/gallery",
   protect,
-  authorizeRoles("superadmin"),
+  authorizeRoles("admin", "superadmin"),
   upload.single("imagen"),
   async (req, res) => {
     try {
@@ -2008,7 +1897,7 @@ router.post(
 router.delete(
   "/super/gallery/:photoId",
   protect,
-  authorizeRoles("superadmin"),
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const config = await SiteConfig.findOneAndUpdate(

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Users,
   UserCheck,
@@ -30,6 +30,9 @@ import {
   Play,
   RotateCcw,
   Lock,
+  Upload,
+  Image as ImageIcon,
+  CreditCard,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
@@ -53,6 +56,27 @@ const DIAS_SEMANA = [
   "Sábado",
 ];
 
+const ORDEN_DIAS = {
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+const normalizarDia = (txt = "") =>
+  String(txt)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const aMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
 export default function AdminView({
   user,
   siteConfig,
@@ -71,7 +95,6 @@ export default function AdminView({
   const [tab, setTab] = useState("socios");
   const [confirmState, setConfirmState] = useState(null);
 
-  // Modal blanqueo clave de personal
   const [resetStaffModal, setResetStaffModal] = useState(null);
   const [resetStaffPassword, setResetStaffPassword] = useState("");
 
@@ -98,7 +121,7 @@ export default function AdminView({
     assignedTrainer: "",
   });
 
-  // Valores de puntos y ranking anual
+  // Puntos
   const [pointsForm, setPointsForm] = useState({
     onTimeRenewal: siteConfig?.pointsConfig?.onTimeRenewal ?? 100,
     googleReview: siteConfig?.pointsConfig?.googleReview ?? 50,
@@ -107,7 +130,6 @@ export default function AdminView({
     communityPost: siteConfig?.pointsConfig?.communityPost ?? 20,
   });
 
-  // Único useEffect para sincronizar los valores de puntos desde siteConfig
   useEffect(() => {
     if (siteConfig?.pointsConfig) {
       setPointsForm({
@@ -180,7 +202,7 @@ export default function AdminView({
     price: "",
   });
 
-  // Carteles de Inicio
+  // Editar Inicio: Carteles, Planes y Carrusel
   const [newNotice, setNewNotice] = useState({
     type: "sky",
     badge: "",
@@ -191,6 +213,26 @@ export default function AdminView({
     eventTime: "",
   });
 
+  const [plansList, setPlansList] = useState([]);
+  const [savingPlans, setSavingPlans] = useState(false);
+
+  const [galleryFile, setGalleryFile] = useState(null);
+  const [galleryCaption, setGalleryCaption] = useState("");
+  const [uploadingGallery, setUploadingGallery] = useState(false);
+
+  useEffect(() => {
+    if (Array.isArray(siteConfig?.plans)) {
+      setPlansList(
+        siteConfig.plans.map((p) => ({
+          name: p.name || "",
+          price: p.price || "",
+          detail: p.detail || p.subtitle || "",
+          highlight: Boolean(p.highlight),
+        })),
+      );
+    }
+  }, [siteConfig]);
+
   // Desafíos
   const [newChallenge, setNewChallenge] = useState({
     title: "",
@@ -198,6 +240,16 @@ export default function AdminView({
     endDate: "",
     prize: "",
   });
+
+  // Clases siempre ordenadas: Lunes -> Martes -> Miércoles -> Jueves -> Viernes -> Sábado y por hora
+  const clasesOrdenadas = useMemo(() => {
+    return [...classes].sort((a, b) => {
+      const dA = ORDEN_DIAS[normalizarDia(a.dayOfWeek)] || 99;
+      const dB = ORDEN_DIAS[normalizarDia(b.dayOfWeek)] || 99;
+      if (dA !== dB) return dA - dB;
+      return aMinutos(a.startTime) - aMinutos(b.startTime);
+    });
+  }, [classes]);
 
   const rankingAnualIniciado = Boolean(siteConfig?.annualRankingStarted);
   const hayDesafioActivo = Boolean(siteConfig?.hasActiveChallenge);
@@ -482,7 +534,7 @@ export default function AdminView({
   };
 
   // =========================================================
-  // HANDLERS DE PERSONAL, CLASES, CARTELES Y DESAFÍOS
+  // HANDLERS DE PERSONAL, CLASES, EDITAR INICIO Y DESAFÍOS
   // =========================================================
   const handleCrearStaff = async (e) => {
     e.preventDefault();
@@ -513,7 +565,7 @@ export default function AdminView({
         ...(emp.permissions || {}),
         [permKey]: !emp.permissions?.[permKey],
       };
-      await api.put(`/ops/staff/${emp._id}/permissions`, {
+      await api.put(`/ops/staff/${emp._id}`, {
         permissions: updated,
       });
       notificar("Permisos actualizados");
@@ -578,7 +630,7 @@ export default function AdminView({
         recurrenceType: "annual",
         startDate: new Date().toISOString().slice(0, 10),
       });
-      notificar("Clase agregada al calendario");
+      notificar("Clase agregada en orden semanal");
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "No se pudo crear la clase");
@@ -631,6 +683,85 @@ export default function AdminView({
     });
   };
 
+  // Planes y Abonos del Inicio
+  const handleAgregarPlan = () => {
+    setPlansList((prev) => [
+      ...prev,
+      { name: "", price: "$", detail: "", highlight: false },
+    ]);
+  };
+
+  const handleActualizarPlan = (idx, field, value) => {
+    setPlansList((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item)),
+    );
+  };
+
+  const handleEliminarPlan = (idx) => {
+    setPlansList((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleGuardarPlanes = async (e) => {
+    e.preventDefault();
+    const validos = plansList.filter((p) => p.name.trim() && p.price.trim());
+    setSavingPlans(true);
+    try {
+      await api.put("/catalog/public", { plans: validos });
+      notificar("¡Planes y precios del Inicio actualizados!");
+      onRefresh();
+    } catch {
+      notificar("No se pudieron guardar los planes");
+    } finally {
+      setSavingPlans(false);
+    }
+  };
+
+  // Carrusel de Imágenes del Inicio
+  const handleAgregarFotoCarrusel = async (e) => {
+    e.preventDefault();
+    if (!galleryFile) {
+      notificar("Seleccioná una imagen primero");
+      return;
+    }
+    setUploadingGallery(true);
+    try {
+      const fd = new FormData();
+      fd.append("imagen", galleryFile);
+      fd.append("caption", galleryCaption.trim());
+      await api.post("/ops/super/gallery", fd);
+      setGalleryFile(null);
+      setGalleryCaption("");
+      notificar("¡Imagen agregada al carrusel del Inicio!");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo subir la foto al carrusel",
+      );
+    } finally {
+      setUploadingGallery(false);
+    }
+  };
+
+  const handleEliminarFotoCarrusel = (photoId) => {
+    setConfirmState({
+      title: "Eliminar imagen del carrusel",
+      message: "¿Quitar esta imagen del carrusel de portada?",
+      confirmText: "Eliminar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/ops/super/gallery/${photoId}`);
+          notificar("Imagen eliminada del carrusel");
+          onRefresh();
+        } catch {
+          notificar("Error al eliminar la imagen");
+        }
+      },
+    });
+  };
+
+  // Carteles del Inicio
   const handlePublicarCartel = async (e) => {
     e.preventDefault();
     try {
@@ -664,7 +795,7 @@ export default function AdminView({
   const handleCrearDesafio = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/challenges", newChallenge);
+      await api.post("/ops/challenges", newChallenge);
       setNewChallenge({
         title: "",
         period: "monthly",
@@ -687,7 +818,7 @@ export default function AdminView({
       onConfirm: async () => {
         setConfirmState(null);
         try {
-          await api.post(`/challenges/${ch._id}/close`);
+          await api.post(`/ops/challenges/${ch._id}/finalize`);
           notificar("¡Desafío cerrado y premio asignado!");
           onRefresh();
         } catch {
@@ -696,6 +827,315 @@ export default function AdminView({
       },
     });
   };
+
+  const renderFormularioYGrillaClases = () => (
+    <div className="space-y-5">
+      <form
+        onSubmit={handleCrearClase}
+        className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
+      >
+        <h3 className="font-bold text-white text-base">
+          Agregar Nueva Clase Grupal
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <input
+            type="text"
+            required
+            placeholder="Nombre (ej: Funcional, Stretching...)"
+            value={newClass.title}
+            onChange={(e) =>
+              setNewClass({ ...newClass, title: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          />
+          <select
+            value={newClass.dayOfWeek}
+            onChange={(e) =>
+              setNewClass({ ...newClass, dayOfWeek: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none font-bold text-lime-400"
+          >
+            {DIAS_SEMANA.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <input
+            type="time"
+            value={newClass.startTime}
+            onChange={(e) =>
+              setNewClass({ ...newClass, startTime: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          />
+          <select
+            value={newClass.trainerId}
+            onChange={(e) =>
+              setNewClass({ ...newClass, trainerId: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          >
+            <option value="">Profesor a cargo...</option>
+            {profesores.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            placeholder="Cupo máximo"
+            value={newClass.maxCapacity}
+            onChange={(e) =>
+              setNewClass({ ...newClass, maxCapacity: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          />
+          <input
+            type="text"
+            placeholder="Arancel opcional (ej: $5.000)"
+            value={newClass.price}
+            onChange={(e) =>
+              setNewClass({ ...newClass, price: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          />
+          <select
+            value={newClass.recurrenceType}
+            onChange={(e) =>
+              setNewClass({ ...newClass, recurrenceType: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          >
+            <option value="annual">Todo el año (semanal)</option>
+            <option value="monthly">Mensual</option>
+            <option value="weekly">Semanal</option>
+          </select>
+          <input
+            type="date"
+            value={newClass.startDate}
+            onChange={(e) =>
+              setNewClass({ ...newClass, startDate: e.target.value })
+            }
+            className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> Guardar Clase
+        </button>
+      </form>
+
+      {/* Grilla ordenada estrictamente: Lunes -> Martes -> Miércoles -> Jueves -> Viernes -> Sábado */}
+      <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-white text-base">
+            Clases Grupales en Orden Semanal ({clasesOrdenadas.length})
+          </h3>
+          <span className="text-[11px] text-zinc-400">
+            Ordenadas de Lunes a Sábado por horario
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+          {DIAS_SEMANA.map((dia) => {
+            const clasesDelDia = clasesOrdenadas.filter(
+              (c) => normalizarDia(c.dayOfWeek) === normalizarDia(dia),
+            );
+
+            return (
+              <div
+                key={dia}
+                className="bg-zinc-950/90 border border-zinc-800 rounded-2xl overflow-hidden"
+              >
+                <div className="bg-zinc-900 border-b border-zinc-800 px-3.5 py-2 flex items-center justify-between">
+                  <span className="font-black text-xs uppercase tracking-wider text-lime-400">
+                    {dia}
+                  </span>
+                  <span className="text-[11px] font-bold text-zinc-400">
+                    {clasesDelDia.length}{" "}
+                    {clasesDelDia.length === 1 ? "clase" : "clases"}
+                  </span>
+                </div>
+
+                <div className="p-3 space-y-2.5">
+                  {clasesDelDia.length === 0 ? (
+                    <div className="text-[11px] text-zinc-500 text-center py-4">
+                      Sin clases grupales este día
+                    </div>
+                  ) : (
+                    clasesDelDia.map((cls) => {
+                      const editando = editingClassId === cls._id;
+
+                      return (
+                        <div
+                          key={cls._id}
+                          className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3"
+                        >
+                          {editando ? (
+                            <div className="space-y-2 text-xs">
+                              <input
+                                type="text"
+                                value={editClassForm.title}
+                                onChange={(e) =>
+                                  setEditClassForm({
+                                    ...editClassForm,
+                                    title: e.target.value,
+                                  })
+                                }
+                                placeholder="Nombre de la clase"
+                                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white outline-none"
+                              />
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <select
+                                  value={editClassForm.dayOfWeek}
+                                  onChange={(e) =>
+                                    setEditClassForm({
+                                      ...editClassForm,
+                                      dayOfWeek: e.target.value,
+                                    })
+                                  }
+                                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 outline-none"
+                                >
+                                  {DIAS_SEMANA.map((d) => (
+                                    <option key={d} value={d}>
+                                      {d}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="time"
+                                  value={editClassForm.startTime}
+                                  onChange={(e) =>
+                                    setEditClassForm({
+                                      ...editClassForm,
+                                      startTime: e.target.value,
+                                    })
+                                  }
+                                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 outline-none"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <select
+                                  value={editClassForm.trainerId}
+                                  onChange={(e) =>
+                                    setEditClassForm({
+                                      ...editClassForm,
+                                      trainerId: e.target.value,
+                                    })
+                                  }
+                                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 outline-none"
+                                >
+                                  <option value="">Staff CG</option>
+                                  {profesores.map((p) => (
+                                    <option key={p._id} value={p._id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  value={editClassForm.maxCapacity}
+                                  onChange={(e) =>
+                                    setEditClassForm({
+                                      ...editClassForm,
+                                      maxCapacity: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Cupo"
+                                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 outline-none"
+                                />
+                              </div>
+
+                              <input
+                                type="text"
+                                value={editClassForm.price}
+                                onChange={(e) =>
+                                  setEditClassForm({
+                                    ...editClassForm,
+                                    price: e.target.value,
+                                  })
+                                }
+                                placeholder="Arancel opcional"
+                                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+
+                              <div className="flex justify-end gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingClassId("")}
+                                  className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleGuardarEdicionClase(cls._id)
+                                  }
+                                  className="px-3 py-1 rounded-lg bg-lime-400 text-zinc-950 font-bold cursor-pointer"
+                                >
+                                  Guardar
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-0.5">
+                                <div className="text-xs font-black text-lime-400">
+                                  {cls.startTime} hs
+                                </div>
+                                <div className="font-bold text-white text-sm">
+                                  {cls.title}
+                                </div>
+                                <div className="text-[11px] text-zinc-400">
+                                  Profe: {cls.trainer?.name || "Staff CG"} ·
+                                  Cupo: {cls.maxCapacity}
+                                </div>
+                                {cls.price && (
+                                  <div className="text-[11px] font-bold text-sky-400">
+                                    Arancel: {cls.price}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => abrirEdicionClase(cls)}
+                                  className="p-1.5 rounded-lg text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                                  title="Editar clase"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEliminarClase(cls)}
+                                  className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                                  title="Eliminar clase"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 
   const TABS = [
     { id: "socios", label: "Socios", icon: Users },
@@ -720,7 +1160,6 @@ export default function AdminView({
         onCancel={() => setConfirmState(null)}
       />
 
-      {/* Modal para blanquear contraseña de personal */}
       {resetStaffModal && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
@@ -757,7 +1196,6 @@ export default function AdminView({
         </div>
       )}
 
-      {/* Cabecera Administración */}
       <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-xs font-bold uppercase text-lime-400">
@@ -783,7 +1221,6 @@ export default function AdminView({
         </div>
       </div>
 
-      {/* Navegación de pestañas */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS.map((t) => {
           const Icon = t.icon;
@@ -806,7 +1243,7 @@ export default function AdminView({
       </div>
 
       {/* =========================================================
-          PESTAÑA 1: SOCIOS, ALTA RÁPIDA Y PUNTOS
+          PESTAÑA 1: SOCIOS
          ========================================================= */}
       {tab === "socios" && (
         <div className="space-y-4">
@@ -846,7 +1283,6 @@ export default function AdminView({
             </div>
           )}
 
-          {/* Alta rápida de socio */}
           <form
             onSubmit={handleCrearSocio}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
@@ -920,7 +1356,6 @@ export default function AdminView({
             </div>
           </form>
 
-          {/* Buscador */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4">
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
@@ -934,7 +1369,6 @@ export default function AdminView({
             </div>
           </div>
 
-          {/* Listado de socios */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 divide-y divide-zinc-800">
             {clientesFiltrados.map((c) => {
               const abierto = selectedClientId === c._id;
@@ -1217,11 +1651,10 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: PUNTOS, RANKING ANUAL Y STOCK DE PRODUCTOS
+          PESTAÑA 2: PUNTOS & STOCK
          ========================================================= */}
       {tab === "puntos" && (
         <div className="space-y-6">
-          {/* Control de Tabla Anual */}
           <div className="bg-zinc-900/90 border border-lime-400/40 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-xs font-black uppercase text-lime-400">
@@ -1255,7 +1688,6 @@ export default function AdminView({
             </button>
           </div>
 
-          {/* Valores de Puntos por Acción */}
           <form
             onSubmit={handleGuardarPuntos}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
@@ -1375,7 +1807,6 @@ export default function AdminView({
             )}
           </form>
 
-          {/* Cargar Producto o Servicio */}
           <form
             onSubmit={handleCrearProducto}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
@@ -1561,7 +1992,6 @@ export default function AdminView({
             </button>
           </form>
 
-          {/* Lista de Stock y Servicios Editable + Movimientos del Día */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
               <h3 className="font-bold text-white text-sm">
@@ -1852,7 +2282,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 3: PERSONAL, PERMISOS GRANULARES Y BLANQUEO DE CLAVE
+          PESTAÑA 3: PERSONAL
          ========================================================= */}
       {tab === "personal" && (
         <div className="space-y-6">
@@ -1984,7 +2414,6 @@ export default function AdminView({
                           setResetStaffPassword("");
                         }}
                         className="bg-zinc-900 hover:bg-amber-400/15 border border-zinc-700 hover:border-amber-400/50 text-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                        title="Blanquear contraseña de este integrante"
                       >
                         <KeyRound className="w-3.5 h-3.5" /> Blanquear Clave
                       </button>
@@ -1993,7 +2422,6 @@ export default function AdminView({
                         type="button"
                         onClick={() => handleEliminarStaff(emp)}
                         className="p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                        title="Dar de baja"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2035,7 +2463,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 4: CHAT CG CENTER (1 A 1 PRIVADO)
+          PESTAÑA 4: CHAT INTERNO
          ========================================================= */}
       {tab === "chat" && (
         <StaffChatPanel
@@ -2049,279 +2477,207 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 5: CLASES GRUPALES
+          PESTAÑA 5: CLASES GRUPALES (ORDENADAS LUNES A SÁBADO)
          ========================================================= */}
-      {tab === "clases" && (
-        <div className="space-y-6">
+      {tab === "clases" && renderFormularioYGrillaClases()}
+
+      {/* =========================================================
+          PESTAÑA 6: EDITAR INICIO (PLANES, CARRUSEL, CLASES Y CARTELES)
+         ========================================================= */}
+      {tab === "inicio" && (
+        <div className="space-y-8">
+          {/* 1. PLANES Y ABONOS */}
           <form
-            onSubmit={handleCrearClase}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
+            onSubmit={handleGuardarPlanes}
+            className="bg-zinc-900/85 border border-lime-400/35 rounded-2xl p-5 space-y-4"
           >
-            <h3 className="font-bold text-white text-base">
-              Crear Nueva Clase Grupal
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <input
-                type="text"
-                required
-                placeholder="Nombre (ej: Funcional, Boxeo...)"
-                value={newClass.title}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, title: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <select
-                value={newClass.dayOfWeek}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, dayOfWeek: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-lime-400" /> Planes y
+                  Precios del Inicio
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Modificá nombres, precios, descripciones, agregá nuevos abonos
+                  o eliminá los que no uses.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAgregarPlan}
+                className="bg-zinc-950 border border-lime-400/40 text-lime-300 hover:bg-lime-400 hover:text-zinc-950 font-bold text-xs px-3 py-2 rounded-xl inline-flex items-center gap-1 cursor-pointer"
               >
-                {DIAS_SEMANA.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="time"
-                value={newClass.startTime}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, startTime: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <select
-                value={newClass.trainerId}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, trainerId: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              >
-                <option value="">Profesor a cargo...</option>
-                {profesores.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                placeholder="Cupo máximo"
-                value={newClass.maxCapacity}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, maxCapacity: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <input
-                type="text"
-                placeholder="Arancel opcional (ej: $5.000)"
-                value={newClass.price}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, price: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
-              <select
-                value={newClass.recurrenceType}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, recurrenceType: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              >
-                <option value="annual">Todo el año (semanal)</option>
-                <option value="monthly">Mensual</option>
-                <option value="weekly">Semanal</option>
-              </select>
-              <input
-                type="date"
-                value={newClass.startDate}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, startDate: e.target.value })
-                }
-                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
-              />
+                <Plus className="w-3.5 h-3.5" /> Agregar Plan
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {plansList.map((plan, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-2xl p-3.5 border space-y-2.5 ${
+                    plan.highlight
+                      ? "bg-lime-400/10 border-lime-400/60"
+                      : "bg-zinc-950 border-zinc-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-lime-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(plan.highlight)}
+                        onChange={(e) =>
+                          handleActualizarPlan(
+                            idx,
+                            "highlight",
+                            e.target.checked,
+                          )
+                        }
+                      />
+                      <span>Destacar en verde</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleEliminarPlan(idx)}
+                      className="text-zinc-500 hover:text-red-400 p-1 cursor-pointer"
+                      title="Eliminar plan"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nombre del plan (ej: Cuota Mensual)"
+                    value={plan.name}
+                    onChange={(e) =>
+                      handleActualizarPlan(idx, "name", e.target.value)
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 font-bold text-white outline-none"
+                  />
+
+                  <input
+                    type="text"
+                    required
+                    placeholder="Precio (ej: $45.000)"
+                    value={plan.price}
+                    onChange={(e) =>
+                      handleActualizarPlan(idx, "price", e.target.value)
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 font-black text-lime-400 outline-none"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Detalle (ej: Musculación + Funcional)"
+                    value={plan.detail}
+                    onChange={(e) =>
+                      handleActualizarPlan(idx, "detail", e.target.value)
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-300 outline-none"
+                  />
+                </div>
+              ))}
             </div>
 
             <button
               type="submit"
-              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={savingPlans}
+              className="bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Guardar Clase
+              <Save className="w-4 h-4" />
+              {savingPlans ? "Guardando..." : "Guardar Planes y Precios"}
             </button>
           </form>
 
+          {/* 2. IMÁGENES DEL CARRUSEL DE PORTADA */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <h3 className="font-bold text-white text-base">
-              Clases Activas en el Calendario ({classes.length})
-            </h3>
+            <div>
+              <h3 className="font-bold text-white text-base flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 text-sky-400" /> Imágenes del
+                Carrusel de Portada
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Agregá nuevas fotos del gimnasio o eliminá las imágenes actuales
+                del carrusel principal.
+              </p>
+            </div>
 
-            {classes.length === 0 ? (
-              <div className="text-xs text-zinc-500 py-4">
-                No hay clases cargadas todavía.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {classes.map((cls) => {
-                  const editando = editingClassId === cls._id;
+            <form
+              onSubmit={handleAgregarFotoCarrusel}
+              className="flex flex-wrap items-center gap-2.5 text-xs bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5"
+            >
+              <input
+                type="file"
+                accept="image/*,.heic,.heif"
+                onChange={(e) => setGalleryFile(e.target.files?.[0] || null)}
+                className="text-xs text-zinc-300"
+              />
+              <input
+                type="text"
+                placeholder="Texto o descripción de la foto (opcional)"
+                value={galleryCaption}
+                onChange={(e) => setGalleryCaption(e.target.value)}
+                className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+              />
+              <button
+                type="submit"
+                disabled={uploadingGallery}
+                className="bg-sky-400 hover:bg-sky-300 disabled:opacity-50 text-zinc-950 font-black px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingGallery ? "Subiendo..." : "Agregar al Carrusel"}
+              </button>
+            </form>
 
-                  return (
-                    <div
-                      key={cls._id}
-                      className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-4"
-                    >
-                      {editando ? (
-                        <div className="space-y-2.5 text-xs">
-                          <div className="font-bold text-sky-400">
-                            Editando clase
-                          </div>
-                          <input
-                            type="text"
-                            value={editClassForm.title}
-                            onChange={(e) =>
-                              setEditClassForm({
-                                ...editClassForm,
-                                title: e.target.value,
-                              })
-                            }
-                            placeholder="Nombre de la clase"
-                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white outline-none"
-                          />
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={editClassForm.dayOfWeek}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  dayOfWeek: e.target.value,
-                                })
-                              }
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            >
-                              {DIAS_SEMANA.map((d) => (
-                                <option key={d} value={d}>
-                                  {d}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="time"
-                              value={editClassForm.startTime}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  startTime: e.target.value,
-                                })
-                              }
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={editClassForm.trainerId}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  trainerId: e.target.value,
-                                })
-                              }
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            >
-                              <option value="">Staff CG</option>
-                              {profesores.map((p) => (
-                                <option key={p._id} value={p._id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="number"
-                              value={editClassForm.maxCapacity}
-                              onChange={(e) =>
-                                setEditClassForm({
-                                  ...editClassForm,
-                                  maxCapacity: e.target.value,
-                                })
-                              }
-                              placeholder="Cupo"
-                              className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 outline-none"
-                            />
-                          </div>
-
-                          <div className="flex justify-end gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingClassId("")}
-                              className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleGuardarEdicionClase(cls._id)}
-                              className="px-3.5 py-1.5 rounded-xl bg-lime-400 text-zinc-950 font-bold cursor-pointer"
-                            >
-                              Guardar
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="space-y-1">
-                            <div className="text-xs font-bold text-lime-400">
-                              {cls.dayOfWeek} · {cls.startTime} hs
-                            </div>
-                            <div className="font-bold text-white text-sm">
-                              {cls.title}
-                            </div>
-                            <div className="text-xs text-zinc-400">
-                              Profe: {cls.trainer?.name || "Staff CG"} · Cupo:{" "}
-                              {cls.maxCapacity}
-                            </div>
-                            {cls.price && (
-                              <div className="text-[11px] font-bold text-sky-400">
-                                Arancel: {cls.price}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => abrirEdicionClase(cls)}
-                              className="p-1.5 rounded-lg text-sky-400 hover:bg-sky-500/10 cursor-pointer"
-                              title="Editar clase"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleEliminarClase(cls)}
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                              title="Eliminar clase"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {(siteConfig?.heroGallery || []).map((foto, idx) => (
+                <div
+                  key={foto._id || idx}
+                  className="bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
+                >
+                  <img
+                    src={foto.url}
+                    alt={foto.caption || "Carrusel"}
+                    className="w-full h-36 object-cover"
+                  />
+                  <div className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-zinc-300">
+                      {foto.caption || `Imagen #${idx + 1}`}
+                    </span>
+                    {foto._id && (
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarFotoCarrusel(foto._id)}
+                        className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer shrink-0"
+                        title="Eliminar foto"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* =========================================================
-          PESTAÑA 6: EDITAR INICIO (CARTELES ILIMITADOS CON FECHA Y HORA)
-         ========================================================= */}
-      {tab === "inicio" && (
-        <div className="space-y-6">
+          {/* 3. CLASES GRUPALES EN EL INICIO (ORDEN LUNES -> SÁBADO) */}
+          <div className="space-y-3">
+            <div className="px-1">
+              <h3 className="font-bold text-white text-base flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-lime-400" /> Clases Grupales
+                Visibles en el Inicio
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Agregá, modificá o eliminá clases grupales. Siempre mantienen el
+                orden Lunes, Martes, Miércoles, Jueves, Viernes y Sábado.
+              </p>
+            </div>
+            {renderFormularioYGrillaClases()}
+          </div>
+
+          {/* 4. CARTELES, EVENTOS Y AVISOS */}
           <form
             onSubmit={handlePublicarCartel}
             className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
@@ -2494,7 +2850,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 7: DESAFÍOS Y BUZÓN DE SUGERENCIAS
+          PESTAÑA 7: DESAFÍOS Y BUZÓN
          ========================================================= */}
       {tab === "desafios" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2631,7 +2987,7 @@ export default function AdminView({
       )}
 
       {/* =========================================================
-          PESTAÑA 8: COMUNIDAD CG CENTER
+          PESTAÑA 8: COMUNIDAD
          ========================================================= */}
       {tab === "comunidad" && (
         <CommunityFeedPanel

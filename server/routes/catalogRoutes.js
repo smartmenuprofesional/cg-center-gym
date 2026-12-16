@@ -1,10 +1,10 @@
 const express = require("express");
-const multer = require("multer");
 const SiteConfig = require("../models/SiteConfig");
 const Machine = require("../models/Machine");
 const ClassSession = require("../models/ClassSession");
 const Product = require("../models/Product");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
+const multer = require("multer");
 const { subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
@@ -13,51 +13,102 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+const ORDEN_DIAS = {
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+const normalizarDia = (txt = "") =>
+  String(txt)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const aMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+const ordenarClasesSemanal = (lista = []) =>
+  [...lista].sort((a, b) => {
+    const dA = ORDEN_DIAS[normalizarDia(a.dayOfWeek)] || 99;
+    const dB = ORDEN_DIAS[normalizarDia(b.dayOfWeek)] || 99;
+    if (dA !== dB) return dA - dB;
+    return aMinutos(a.startTime) - aMinutos(b.startTime);
+  });
+
+const FOTOS_INICIALES = [
+  { url: "/frente-cerca.jpg", caption: "CG Center Gym · Av. Roca 523" },
+  { url: "/frente-intermedio.jpg", caption: "Sala de Musculación" },
+  { url: "/frente-lejos.jpg", caption: "Instalaciones Completas" },
+];
+
+const PLANES_INICIALES = [
+  {
+    name: "Quincena",
+    price: "$37.000",
+    detail: "Acceso por 15 días · Musculación + Funcional",
+    highlight: false,
+  },
+  {
+    name: "Cuota Mensual",
+    price: "$45.000",
+    detail:
+      "Efectivo / Transferencia ($47.000 lista) · Musculación + Funcional",
+    highlight: true,
+  },
+  {
+    name: "Gym + Artes Marciales",
+    price: "$80.000",
+    detail: "Pase combinado Musculación + Invictus Artes Marciales",
+    highlight: false,
+  },
+  {
+    name: "Promo 3 Meses",
+    price: "$120.000",
+    detail: "Pack trimestral con precio congelado",
+    highlight: false,
+  },
+  {
+    name: "Promo 6 Meses",
+    price: "$280.000",
+    detail: "Pack semestral pase libre",
+    highlight: false,
+  },
+  {
+    name: "Promo Anual",
+    price: "$420.000",
+    detail: "Todo el año ilimitado en CG Center Gym",
+    highlight: false,
+  },
+];
+
 const obtenerOCrearConfig = async () => {
   let config = await SiteConfig.findOne({ key: "main" });
   if (!config) {
     config = await SiteConfig.create({
       key: "main",
-      plans: [
-        {
-          name: "Quincena",
-          price: "$37.000",
-          detail: "Acceso por 15 días · Musculación + Funcional",
-        },
-        {
-          name: "Cuota Mensual",
-          price: "$45.000",
-          detail:
-            "Efectivo / Transferencia ($47.000 lista) · Musculación + Funcional",
-          highlight: true,
-        },
-        {
-          name: "Gym + Artes Marciales",
-          price: "$80.000",
-          detail: "Pase combinado Musculación + todas las Artes Marciales",
-        },
-        {
-          name: "Promo 3 Meses",
-          price: "$120.000",
-          detail: "Abono trimestral promocional",
-        },
-        {
-          name: "Promo 6 Meses",
-          price: "$280.000",
-          detail: "Abono semestral promocional",
-        },
-        {
-          name: "Promo Anual",
-          price: "$420.000",
-          detail: "Todo el año entrenando al mejor precio",
-        },
-      ],
+      galleryInitialized: true,
+      heroGallery: FOTOS_INICIALES,
+      plans: PLANES_INICIALES,
     });
+  } else if (!config.galleryInitialized) {
+    config.heroGallery =
+      Array.isArray(config.heroGallery) && config.heroGallery.length > 0
+        ? config.heroGallery
+        : FOTOS_INICIALES;
+    config.galleryInitialized = true;
+    await config.save();
   }
   return config;
 };
 
-// Configuración pública completa (filtra carteles vencidos y trae todas las clases activas)
+// Configuración pública completa
 router.get("/public", async (req, res) => {
   try {
     const config = await obtenerOCrearConfig();
@@ -82,11 +133,12 @@ router.get("/public", async (req, res) => {
       (n) => n.active && (!n.expiresAt || new Date(n.expiresAt) > ahora),
     );
 
-    const classes = await ClassSession.find({ isActive: { $ne: false } })
-      .populate("trainer", "name positionTitle avatar")
-      .populate("bookedUsers", "name avatar")
-      .populate("dateBookings.user", "name avatar dni")
-      .sort({ dayOfWeek: 1, startTime: 1 });
+    const rawClasses = await ClassSession.find({ isActive: { $ne: false } })
+      .populate("trainer", "name avatarUrl positionTitle")
+      .populate("dateBookings.user", "name dni avatarUrl")
+      .sort({ startTime: 1 });
+
+    const classes = ordenarClasesSemanal(rawClasses);
 
     res.json({ ok: true, config: obj, classes });
   } catch (error) {
@@ -95,7 +147,7 @@ router.get("/public", async (req, res) => {
   }
 });
 
-// Actualizar textos, branding o carteles
+// Actualizar textos, horarios o planes del Inicio
 router.put(
   "/public",
   protect,
@@ -117,7 +169,18 @@ router.put(
 
       campos.forEach((campo) => {
         if (req.body[campo] !== undefined) {
-          config[campo] = req.body[campo];
+          if (campo === "plans" && Array.isArray(req.body.plans)) {
+            config.plans = req.body.plans
+              .filter((p) => p && String(p.name || "").trim())
+              .map((p) => ({
+                name: String(p.name).trim(),
+                price: String(p.price || "").trim(),
+                detail: String(p.detail || p.subtitle || "").trim(),
+                highlight: Boolean(p.highlight),
+              }));
+          } else {
+            config[campo] = req.body[campo];
+          }
         }
       });
 
@@ -216,7 +279,7 @@ router.post(
           .json({ error: "Nombre y foto de la máquina son obligatorios." });
       }
 
-      const subida = await subirImagenCloudinary(req.file.buffer, "maquinas");
+      const subida = await subirImagenCloudinary(req.file.buffer, "machines");
       const machine = await Machine.create({
         name: name.trim(),
         muscleGroup: muscleGroup || "General",
@@ -250,7 +313,9 @@ router.delete(
 // =========================================================
 router.get("/products", protect, async (req, res) => {
   try {
-    const products = await Product.find().sort({ name: 1 });
+    const products = await Product.find({ isActive: { $ne: false } }).sort({
+      name: 1,
+    });
     res.json({ ok: true, products });
   } catch (error) {
     res.status(500).json({ error: "Error al cargar productos." });

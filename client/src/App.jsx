@@ -81,13 +81,12 @@ const NOTICE_STYLES = {
 
 export default function App() {
   const [user, setUser] = useState(null);
-  const [vista, setVista] = useState("public"); // "public" | "panel"
+  const [vista, setVista] = useState("public");
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
   const [toast, setToast] = useState("");
   const [cargando, setCargando] = useState(true);
 
-  // Tema Claro / Oscuro
   const [lightMode, setLightMode] = useState(() => {
     return localStorage.getItem("cg_theme") === "light";
   });
@@ -103,12 +102,10 @@ export default function App() {
     }
   }, [lightMode]);
 
-  // Datos públicos
   const [siteConfig, setSiteConfig] = useState(null);
   const [publicClasses, setPublicClasses] = useState([]);
   const [slideIndex, setSlideIndex] = useState(0);
 
-  // Datos privados (usuarios autenticados)
   const [machines, setMachines] = useState([]);
   const [classes, setClasses] = useState([]);
   const [routines, setRoutines] = useState([]);
@@ -133,80 +130,91 @@ export default function App() {
       const { data } = await api.get("/catalog/public");
       setSiteConfig(data.config || null);
       setPublicClasses(data.classes || []);
+      return data.classes || [];
     } catch {
-      // Fallback silencioso si todavía no respondió el servidor
+      return [];
     }
   }, []);
 
-  const cargarDatosPrivados = useCallback(async (usuarioActual) => {
-    if (!usuarioActual) return;
-    try {
-      const [machRes, clsRes, routRes, postRes, rankRes, chalRes] =
-        await Promise.all([
-          api
-            .get("/catalog/machines")
-            .catch(() => ({ data: { machines: [] } })),
-          api.get("/classes").catch(() => ({ data: { classes: [] } })),
-          api.get("/routines").catch(() => ({ data: { routines: [] } })),
-          api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
-          api
-            .get("/community/ranking")
-            .catch(() => ({ data: { ranking: [] } })),
-          api.get("/challenges").catch(() => ({ data: {} })),
-        ]);
+  const cargarDatosPrivados = useCallback(
+    async (usuarioActual, fallbackClases = []) => {
+      if (!usuarioActual) return;
+      try {
+        const [machRes, clsRes, routRes, postRes, rankRes, chalRes] =
+          await Promise.all([
+            api
+              .get("/catalog/machines")
+              .catch(() => ({ data: { machines: [] } })),
+            api.get("/classes").catch(() => ({ data: { classes: [] } })),
+            api.get("/routines").catch(() => ({ data: { routines: [] } })),
+            api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
+            api
+              .get("/community/ranking")
+              .catch(() => ({ data: { ranking: [] } })),
+            api.get("/ops/challenges").catch(() => ({ data: {} })),
+          ]);
 
-      setMachines(machRes.data.machines || []);
-      setClasses(clsRes.data.classes || []);
-      setRoutines(routRes.data.routines || []);
-      setPosts(postRes.data.posts || []);
-      setRanking(rankRes.data.ranking || rankRes.data || []);
-      setChallengesData(chalRes.data || {});
+        setMachines(machRes.data.machines || []);
+        const listaClases =
+          clsRes.data.classes && clsRes.data.classes.length > 0
+            ? clsRes.data.classes
+            : fallbackClases;
+        setClasses(listaClases);
+        setRoutines(routRes.data.routines || []);
+        setPosts(postRes.data.posts || []);
+        setRanking(rankRes.data.ranking || rankRes.data || []);
+        setChallengesData(chalRes.data || {});
 
-      // Productos (para socios que miran premios y staff)
-      const prodRes = await api
-        .get("/catalog/products")
-        .catch(() => ({ data: { products: [] } }));
-      setProducts(prodRes.data.products || []);
+        const prodRes = await api
+          .get("/ops/products")
+          .catch(() => ({ data: { products: [] } }));
+        setProducts(prodRes.data.products || []);
 
-      // Datos operativos de equipo
-      if (
-        ["admin", "superadmin", "employee", "trainer", "maintenance"].includes(
-          usuarioActual.role,
-        )
-      ) {
-        const [usrRes, chatRes] = await Promise.all([
-          api.get("/community/users").catch(() => ({ data: { users: [] } })),
-          api.get("/ops/staff-chat").catch(() => ({ data: { messages: [] } })),
-        ]);
-        setStaffUsers(usrRes.data.users || []);
-        setStaffChatMessages(chatRes.data.messages || []);
+        if (
+          [
+            "admin",
+            "superadmin",
+            "employee",
+            "trainer",
+            "maintenance",
+          ].includes(usuarioActual.role)
+        ) {
+          const [usrRes, chatRes] = await Promise.all([
+            api.get("/community/users").catch(() => ({ data: { users: [] } })),
+            api
+              .get("/ops/staff-chat")
+              .catch(() => ({ data: { messages: [] } })),
+          ]);
+          setStaffUsers(usrRes.data.users || []);
+          setStaffChatMessages(chatRes.data.messages || []);
+        }
+
+        if (["admin", "superadmin"].includes(usuarioActual.role)) {
+          const [stockRes, fbRes] = await Promise.all([
+            api
+              .get("/ops/stock-summary")
+              .catch(() => ({ data: { recentTransactions: [] } })),
+            api.get("/ops/feedback").catch(() => ({ data: { feedback: [] } })),
+          ]);
+          setTransactions(stockRes.data.recentTransactions || []);
+          setFeedbackList(fbRes.data.feedback || []);
+        }
+      } catch {
+        // Mantiene estado actual ante errores de red puntuales
       }
-
-      // Datos exclusivos de Administración / SuperAdmin
-      if (["admin", "superadmin"].includes(usuarioActual.role)) {
-        const [txRes, fbRes] = await Promise.all([
-          api
-            .get("/ops/transactions")
-            .catch(() => ({ data: { transactions: [] } })),
-          api.get("/ops/feedback").catch(() => ({ data: { feedback: [] } })),
-        ]);
-        setTransactions(txRes.data.transactions || []);
-        setFeedbackList(fbRes.data.feedback || []);
-      }
-    } catch {
-      // Mantiene estado actual ante errores de red puntuales
-    }
-  }, []);
+    },
+    [],
+  );
 
   const refrescarTodoYUsuario = useCallback(async () => {
-    await cargarPortadaPublica();
+    const clasesPub = await cargarPortadaPublica();
     const token = localStorage.getItem("cg_token");
     if (!token) return;
     try {
       const { data } = await api.get("/auth/me");
       if (data.user) {
         setUser(data.user);
-        await cargarDatosPrivados(data.user);
+        await cargarDatosPrivados(data.user, clasesPub);
       }
     } catch {
       localStorage.removeItem("cg_token");
@@ -217,7 +225,7 @@ export default function App() {
 
   useEffect(() => {
     const iniciar = async () => {
-      await cargarPortadaPublica();
+      const clasesPub = await cargarPortadaPublica();
       const token = localStorage.getItem("cg_token");
       if (token) {
         try {
@@ -225,7 +233,7 @@ export default function App() {
           if (data.user) {
             setUser(data.user);
             setVista("panel");
-            await cargarDatosPrivados(data.user);
+            await cargarDatosPrivados(data.user, clasesPub);
           }
         } catch {
           localStorage.removeItem("cg_token");
@@ -239,7 +247,7 @@ export default function App() {
   const handleLoginSuccess = async (usuarioLogueado) => {
     setUser(usuarioLogueado);
     setVista("panel");
-    await cargarDatosPrivados(usuarioLogueado);
+    await cargarDatosPrivados(usuarioLogueado, publicClasses);
     notificar(`¡Bienvenido/a, ${usuarioLogueado.name}!`);
   };
 
@@ -250,7 +258,6 @@ export default function App() {
     notificar("Sesión cerrada");
   };
 
-  // Galería fachada portada
   const gallery =
     Array.isArray(siteConfig?.heroGallery) && siteConfig.heroGallery.length > 0
       ? siteConfig.heroGallery
@@ -270,6 +277,7 @@ export default function App() {
     }, 3500);
     return () => clearInterval(timer);
   }, [isCarousel, gallery.length, vista]);
+
   const heroTitle = siteConfig?.heroTitle || "COMENZÁ AHORA EL CAMBIO";
   const heroSubtitle =
     siteConfig?.heroSubtitle ||
@@ -283,7 +291,7 @@ export default function App() {
       ? siteConfig.plans
       : PLANES_DEFAULT;
   const publicNotices = siteConfig?.publicNotices || [];
-  const clasesMostrar = publicClasses.length > 0 ? publicClasses : classes;
+  const clasesUnificadas = publicClasses.length > 0 ? publicClasses : classes;
 
   if (cargando) {
     return (
@@ -300,14 +308,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Notificación flotante */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 bg-lime-400 text-zinc-950 font-black text-xs px-4 py-3 rounded-2xl shadow-2xl border border-lime-300">
           {toast}
         </div>
       )}
 
-      {/* Modales globales */}
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
@@ -321,7 +327,6 @@ export default function App() {
 
       {user && vista === "panel" && <DailyWelcomeBanner user={user} />}
 
-      {/* Barra de navegación superior */}
       <header className="sticky top-0 z-30 bg-zinc-950/90 backdrop-blur border-b border-zinc-800/80">
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
@@ -417,12 +422,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* =========================================================
-          VISTA 1: PORTADA PÚBLICA (INICIO)
-         ========================================================= */}
       {vista === "public" || !user ? (
         <main className="max-w-6xl mx-auto px-4 py-8 space-y-12 flex-1 w-full">
-          {/* Carteles dinámicos ilimitados (feriados, eventos, avisos) */}
           {publicNotices.length > 0 && (
             <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {publicNotices.map((notice) => {
@@ -462,7 +463,6 @@ export default function App() {
             </section>
           )}
 
-          {/* Hero Principal + Carrusel de Fachada */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
             <div className="space-y-5">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border bg-lime-400/15 text-lime-400 border-lime-400/30">
@@ -516,7 +516,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Visor / Carrusel */}
             <div className="relative w-full h-72 sm:h-96 rounded-3xl overflow-hidden border border-zinc-800 bg-zinc-900 shadow-2xl">
               {gallery.map((foto, idx) => (
                 <div
@@ -571,7 +570,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* Planes y Abonos */}
           {plans.length > 0 && (
             <section className="space-y-4">
               <div>
@@ -587,7 +585,7 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {plans.map((plan, idx) => (
                   <div
-                    key={idx}
+                    key={plan._id || idx}
                     className={`rounded-3xl p-5 border space-y-2 ${
                       plan.highlight
                         ? "border-lime-400 bg-lime-400/10"
@@ -610,8 +608,7 @@ export default function App() {
             </section>
           )}
 
-          {/* Grilla Semanal en 6 Columnas (Lunes a Sábado por Hora) */}
-          {clasesMostrar.length > 0 && (
+          {clasesUnificadas.length > 0 && (
             <section className="space-y-4">
               <div>
                 <h2 className="text-2xl font-black text-white flex items-center gap-2">
@@ -635,7 +632,7 @@ export default function App() {
                     return (h || 0) * 60 + (m || 0);
                   };
 
-                  const clasesDelDia = clasesMostrar
+                  const clasesDelDia = clasesUnificadas
                     .filter((c) => normalizar(c.dayOfWeek) === normalizar(dia))
                     .sort(
                       (a, b) => aMinutos(a.startTime) - aMinutos(b.startTime),
@@ -696,16 +693,13 @@ export default function App() {
           )}
         </main>
       ) : (
-        /* =========================================================
-            VISTA 2: PANEL INTERNO SEGÚN ROL
-           ========================================================= */
         <main className="max-w-6xl mx-auto px-4 pt-6 pb-12 flex-1 w-full">
           {user.role === "client" && (
             <ClientView
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={classes}
+              classes={clasesUnificadas}
               routines={routines}
               ranking={ranking}
               posts={posts}
@@ -722,7 +716,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={classes}
+              classes={clasesUnificadas}
               routines={routines}
               staffUsers={staffUsers}
               posts={posts}
@@ -738,7 +732,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={classes}
+              classes={clasesUnificadas}
               routines={routines}
               staffUsers={staffUsers}
               products={products}
@@ -755,7 +749,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={classes}
+              classes={clasesUnificadas}
               staffUsers={staffUsers}
               posts={posts}
               staffChatMessages={staffChatMessages}
@@ -769,7 +763,7 @@ export default function App() {
             <AdminView
               user={user}
               siteConfig={siteConfig}
-              classes={classes}
+              classes={clasesUnificadas}
               staffUsers={staffUsers}
               products={products}
               transactions={transactions}
@@ -798,7 +792,6 @@ export default function App() {
         </main>
       )}
 
-      {/* Pie de página */}
       <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-500">
         <Dumbbell className="w-4 h-4 inline mr-1 text-lime-400" />
         CG Center Gym · {address}
