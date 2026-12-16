@@ -1073,6 +1073,7 @@ export default function ClientView({
         <CommunityFeedPanel
           user={user}
           posts={posts}
+          communityAds={siteConfig?.communityAds || []}
           pointsForPost={pointsCommunityPost}
           annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
           onRefresh={onRefresh}
