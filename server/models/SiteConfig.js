@@ -103,6 +103,7 @@ const siteConfigSchema = new mongoose.Schema(
     ],
     // Reglas de puntos configurables por acciones de redes, clases y muro
     pointsConfig: {
+      onTimeRenewal: { type: Number, default: 100 },
       googleReview: { type: Number, default: 50 },
       igStory: { type: Number, default: 10 },
       classBooking: { type: Number, default: 15 },

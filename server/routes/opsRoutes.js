@@ -37,6 +37,9 @@ const sumarPuntosGlobales = (userDoc, pts) => {
   userDoc.points.redeemable = (userDoc.points.redeemable || 0) + pts;
   userDoc.points.total = (userDoc.points.total || 0) + pts;
 };
+const puedeGestionarCatalogo = (user) =>
+  ["admin", "superadmin"].includes(user.role) ||
+  Boolean(user.permissions?.canManageStock || user.permissions?.canGivePoints);
 
 const obtenerReglasPuntos = async () => {
   const config = await SiteConfig.findOne({ key: "main" }).lean();
@@ -1107,59 +1110,229 @@ router.get("/points-config", protect, async (req, res) => {
   }
 });
 
+// =========================================================
+// CONFIGURACIÓN DE PUNTOS (ACEPTA 0 EN TODOS LOS CAMPOS)
+// =========================================================
 router.put(
   "/points-config",
   protect,
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
-      const hayDesafioActivo = await Challenge.countDocuments({
+      const desafioActivo = await Challenge.findOne({
         status: "active",
+        endDate: { $gt: new Date() },
       });
-      if (hayDesafioActivo > 0) {
+
+      if (desafioActivo) {
         return res.status(400).json({
           error:
-            "Hay un desafío activo: no se pueden modificar las reglas de puntos hasta que finalice.",
+            "Hay un desafío activo en curso. Los puntos solo se pueden modificar cuando finalice el desafío.",
         });
       }
 
-      const actuales = await obtenerReglasPuntos();
-      const campos = [
-        "googleReview",
-        "igStory",
-        "classBooking",
-        "communityPost",
-      ];
+      let cfg = await SiteConfig.findOne({ key: "main" });
+      if (!cfg) cfg = await SiteConfig.create({ key: "main" });
 
-      const nuevasReglas = { ...actuales };
-      campos.forEach((campo) => {
-        if (req.body[campo] !== undefined && req.body[campo] !== "") {
-          const val = Number(req.body[campo]);
-          if (!Number.isNaN(val) && val >= 0) {
-            nuevasReglas[campo] = val;
-          }
-        }
-      });
+      if (cfg.annualRankingStarted) {
+        return res.status(400).json({
+          error:
+            "La Tabla Anual ya está en curso. Reseteala desde el control superior si necesitás cambiar la escala.",
+        });
+      }
 
-      const config = await SiteConfig.findOneAndUpdate(
-        { key: "main" },
-        { $set: { pointsConfig: nuevasReglas } },
-        { new: true, upsert: true },
-      );
+      const {
+        onTimeRenewal,
+        googleReview,
+        igStory,
+        classBooking,
+        communityPost,
+      } = req.body;
 
-      res.json({
-        ok: true,
-        pointsConfig: config.pointsConfig,
-        config,
-      });
+      cfg.pointsConfig = {
+        onTimeRenewal:
+          onTimeRenewal !== undefined
+            ? Math.max(0, Number(onTimeRenewal))
+            : (cfg.pointsConfig?.onTimeRenewal ?? 100),
+        googleReview:
+          googleReview !== undefined
+            ? Math.max(0, Number(googleReview))
+            : (cfg.pointsConfig?.googleReview ?? 50),
+        igStory:
+          igStory !== undefined
+            ? Math.max(0, Number(igStory))
+            : (cfg.pointsConfig?.igStory ?? 10),
+        classBooking:
+          classBooking !== undefined
+            ? Math.max(0, Number(classBooking))
+            : (cfg.pointsConfig?.classBooking ?? 15),
+        communityPost:
+          communityPost !== undefined
+            ? Math.max(0, Number(communityPost))
+            : (cfg.pointsConfig?.communityPost ?? 20),
+      };
+
+      cfg.markModified("pointsConfig");
+      await cfg.save();
+
+      res.json({ ok: true, pointsConfig: cfg.pointsConfig });
     } catch (error) {
-      res
-        .status(500)
-        .json({ error: "No se pudieron guardar las reglas de puntos." });
+      res.status(500).json({ error: "No se pudo guardar la tabla de puntos." });
     }
   },
 );
 
+// =========================================================
+// PRODUCTOS Y SERVICIOS (PÚBLICO PARA SOCIOS SIN STOCK INTERNO)
+// =========================================================
+router.get("/products", protect, async (req, res) => {
+  try {
+    const productos = await Product.find({ isActive: { $ne: false } }).sort({
+      itemType: 1,
+      category: 1,
+      name: 1,
+    });
+
+    // Al cliente NO se le envía la cantidad numérica de stock, solo si está disponible
+    if (req.user.role === "client") {
+      const publicList = productos.map((p) => ({
+        _id: p._id,
+        name: p.name,
+        itemType: p.itemType || "product",
+        category: p.category,
+        price: p.price,
+        pointsAwarded: p.pointsAwarded,
+        isRedeemable: p.isRedeemable,
+        redeemCostPoints: p.redeemCostPoints,
+        isAvailable: (p.stock ?? 0) > 0,
+      }));
+      return res.json({ ok: true, products: publicList });
+    }
+
+    res.json({ ok: true, products: productos });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo cargar el catálogo." });
+  }
+});
+
+router.post("/products", protect, async (req, res) => {
+  try {
+    if (!puedeGestionarCatalogo(req.user)) {
+      return res.status(403).json({
+        error: "No tenés permisos para cargar productos o servicios.",
+      });
+    }
+
+    const {
+      name,
+      itemType,
+      category,
+      stock,
+      price,
+      pointsAwarded,
+      isRedeemable,
+      redeemCostPoints,
+    } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: "El nombre es obligatorio." });
+    }
+
+    const esServicio = itemType === "service" || category === "servicios";
+
+    const product = await Product.create({
+      name: name.trim(),
+      itemType: esServicio ? "service" : "product",
+      category: esServicio ? "servicios" : category || "suplementos",
+      stock: stock !== undefined ? Math.max(0, Number(stock)) : 1,
+      price: esServicio
+        ? Math.max(0, Number(price) || 0)
+        : Math.max(0, Number(price) || 0),
+      pointsAwarded: esServicio ? 0 : Math.max(0, Number(pointsAwarded) || 0),
+      isRedeemable: esServicio ? false : Boolean(isRedeemable),
+      redeemCostPoints: esServicio
+        ? 0
+        : Math.max(0, Number(redeemCostPoints) || 0),
+      isActive: true,
+    });
+
+    res.status(201).json({ ok: true, product });
+  } catch (error) {
+    res.status(500).json({ error: "Error al crear producto o servicio." });
+  }
+});
+
+router.put("/products/:id", protect, async (req, res) => {
+  try {
+    if (!puedeGestionarCatalogo(req.user)) {
+      return res.status(403).json({
+        error: "No tenés permisos para editar productos o servicios.",
+      });
+    }
+
+    const product = await Product.findById(req.params.id);
+    if (!product) {
+      return res.status(404).json({ error: "Ítem no encontrado." });
+    }
+
+    const desafioActivo = await Challenge.findOne({
+      status: "active",
+      endDate: { $gt: new Date() },
+    });
+
+    if (req.body.name !== undefined && req.body.name.trim()) {
+      product.name = req.body.name.trim();
+    }
+    if (req.body.itemType !== undefined) {
+      product.itemType =
+        req.body.itemType === "service" ? "service" : "product";
+    }
+    if (req.body.category !== undefined) {
+      product.category = req.body.category;
+    }
+    if (req.body.stock !== undefined) {
+      product.stock = Math.max(0, Number(req.body.stock));
+    }
+    if (req.body.price !== undefined) {
+      product.price = Math.max(0, Number(req.body.price));
+    }
+    if (req.body.isRedeemable !== undefined) {
+      product.isRedeemable = Boolean(req.body.isRedeemable);
+    }
+
+    if (!desafioActivo) {
+      if (req.body.pointsAwarded !== undefined) {
+        product.pointsAwarded = Math.max(0, Number(req.body.pointsAwarded));
+      }
+      if (req.body.redeemCostPoints !== undefined) {
+        product.redeemCostPoints = Math.max(
+          0,
+          Number(req.body.redeemCostPoints),
+        );
+      }
+    }
+
+    await product.save();
+    res.json({ ok: true, product, pointsLocked: Boolean(desafioActivo) });
+  } catch (error) {
+    res.status(500).json({ error: "No se pudo actualizar el ítem." });
+  }
+});
+
+router.delete("/products/:id", protect, async (req, res) => {
+  try {
+    if (!puedeGestionarCatalogo(req.user)) {
+      return res.status(403).json({
+        error: "No tenés permisos para eliminar productos o servicios.",
+      });
+    }
+
+    await Product.findByIdAndDelete(req.params.id);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: "Error al eliminar ítem." });
+  }
+});
 router.post("/transactions", protect, async (req, res) => {
   try {
     const puedeOperar =

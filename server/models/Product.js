@@ -3,13 +3,18 @@ const mongoose = require("mongoose");
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
+    itemType: {
+      type: String,
+      enum: ["product", "service"],
+      default: "product",
+    },
     category: {
       type: String,
-      enum: ["bebidas", "suplementos", "indumentaria", "otro"],
+      enum: ["bebidas", "suplementos", "indumentaria", "servicios", "otro"],
       default: "suplementos",
     },
-    stock: { type: Number, default: 0, min: 0 },
-    price: { type: Number, required: true, min: 0 },
+    stock: { type: Number, default: 1, min: 0 },
+    price: { type: Number, default: 0, min: 0 },
     pointsAwarded: { type: Number, default: 0, min: 0 },
     isRedeemable: { type: Boolean, default: false },
     redeemCostPoints: { type: Number, default: 0, min: 0 },

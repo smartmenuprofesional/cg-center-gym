@@ -1,78 +1,37 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Dumbbell,
   Calendar,
-  Users,
   Trophy,
+  ThumbsUp,
   MessageSquare,
-  Star,
-  Award,
-  Send,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  Plus,
+  CheckCircle2,
+  Circle,
+  UserCheck,
+  User,
+  KeyRound,
+  Camera,
+  Save,
   Menu,
   X,
+  ShoppingBag,
+  Send,
   Pencil,
   Trash2,
-  UserCircle,
-  UserCheck,
-  Camera,
-  KeyRound,
-  Save,
+  Plus,
 } from "lucide-react";
-import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
-import ConfirmModal from "../components/ConfirmModal";
 import InstallAppButton from "../components/InstallAppButton";
+import ConfirmModal from "../components/ConfirmModal";
+import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import api from "../services/api";
 
-const DIAS_POR_INDICE = [
-  "Domingo",
-  "Lunes",
-  "Martes",
-  "Miércoles",
-  "Jueves",
-  "Viernes",
-  "Sábado",
-];
-
-const MESES_NOMBRE = [
-  "Enero",
-  "Febrero",
-  "Marzo",
-  "Abril",
-  "Mayo",
-  "Junio",
-  "Julio",
-  "Agosto",
-  "Septiembre",
-  "Octubre",
-  "Noviembre",
-  "Diciembre",
-];
-
-const toDateStr = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate(),
-  ).padStart(2, "0")}`;
-
-const claseAplicaEnFecha = (cls, dateStr) => {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  const nombreDia = DIAS_POR_INDICE[dt.getDay()];
-  if (!nombreDia || nombreDia === "Domingo") return false;
-  if (cls.dayOfWeek !== nombreDia) return false;
-
-  if (cls.recurrenceType === "once" && cls.startDate) {
-    return cls.startDate === dateStr;
-  }
-  if (cls.startDate && dateStr < cls.startDate) return false;
-  if (cls.endDate && dateStr > cls.endDate && cls.recurrenceType !== "annual") {
-    return false;
-  }
-  return true;
+const CATEGORIA_LABEL = {
+  suplementos: "Suplementos",
+  bebidas: "Bebidas / Cantina",
+  indumentaria: "Indumentaria",
+  servicios: "Servicios",
+  otro: "Accesorios / Otros",
 };
 
 export default function ClientView({
@@ -82,638 +41,444 @@ export default function ClientView({
   classes = [],
   routines = [],
   trainers = [],
+  products = [],
   ranking = [],
   posts = [],
-  messages = [],
+  messages,
   challengesData = {},
   onRefresh,
   onPreviewImage,
   onOpenChangePassword,
   onChangeAvatar,
-  logoUrl,
   notificar,
 }) {
   const [tab, setTab] = useState("rutinas");
   const [menuMovil, setMenuMovil] = useState(false);
-  const [mostrarConstructor, setMostrarConstructor] = useState(false);
-  const [confirmState, setConfirmState] = useState(null);
 
-  // Modal Solicitar Rutina a un Profe
-  const [showRequestModal, setShowRequestModal] = useState(false);
-  const [requestForm, setRequestForm] = useState({
-    trainerId: "",
-    goal: "",
-    schedule: "",
-  });
-  const [sendingRequest, setSendingRequest] = useState(false);
+  // Lista de profesores (desde prop o deducida de las clases/asignación)
+  const listaProfes = useMemo(() => {
+    const map = new Map();
+    trainers.forEach((t) => {
+      if (t?._id) map.set(String(t._id), t);
+    });
+    classes.forEach((c) => {
+      if (c.trainer?._id) map.set(String(c.trainer._id), c.trainer);
+    });
+    if (user.assignedTrainer?._id) {
+      map.set(String(user.assignedTrainer._id), user.assignedTrainer);
+    }
+    return Array.from(map.values());
+  }, [trainers, classes, user.assignedTrainer]);
 
-  // Edición de rutina existente
-  const [editingRoutine, setEditingRoutine] = useState(null);
+  const [selectedTrainerId, setSelectedTrainerId] = useState(
+    user.assignedTrainer?._id || user.assignedTrainer || "",
+  );
+  const [routineGoal, setRoutineGoal] = useState("");
+  const [routineSchedule, setRoutineSchedule] = useState("");
+  const [showSelfBuilder, setShowSelfBuilder] = useState(false);
 
-  // Mi Perfil (Celular y Mail)
+  // Edición de rutina propia
+  const [editingRoutineId, setEditingRoutineId] = useState("");
+  const [editRoutineTitle, setEditRoutineTitle] = useState("");
+  const [editRoutineExercises, setEditRoutineExercises] = useState([]);
+  const [confirmDeleteRoutine, setConfirmDeleteRoutine] = useState(null);
+
+  // Clases y reservas
+  const [bookingDates, setBookingDates] = useState({});
+  const [confirmCancel, setConfirmCancel] = useState(null);
+
+  // Perfil del socio y contraseña
   const [profileForm, setProfileForm] = useState({
-    phone: user?.phone || "",
-    email: user?.email || "",
+    name: user.name || "",
+    phone: user.phone || "",
+    email: user.email || "",
   });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [passForm, setPassForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+  });
+  const [savingPass, setSavingPass] = useState(false);
 
-  useEffect(() => {
-    setProfileForm({
-      phone: user?.phone || "",
-      email: user?.email || "",
-    });
-  }, [user?.phone, user?.email]);
+  // Consultas a Recepción / Profesores
+  const [localMessages, setLocalMessages] = useState([]);
+  const [msgTargetRole, setMsgTargetRole] = useState("employee");
+  const [coachMsg, setCoachMsg] = useState("");
 
-  // Calendario mensual de inscripción por fecha exacta
-  const hoy = new Date();
-  const [calYear, setCalYear] = useState(hoy.getFullYear());
-  const [calMonth, setCalMonth] = useState(hoy.getMonth());
-  const [selectedDate, setSelectedDate] = useState(toDateStr(hoy));
-
-  // Ranking período
-  const [rankingPeriod, setRankingPeriod] = useState(
-    siteConfig?.annualRankingStarted ? "annual" : "monthly",
-  );
-
-  useEffect(() => {
-    if (siteConfig?.annualRankingStarted) {
-      setRankingPeriod("annual");
-    }
-  }, [siteConfig?.annualRankingStarted]);
-
-  // Consultas a Recepción y Buzón
-  const [consultaTexto, setConsultaTexto] = useState("");
+  // Buzón de Quejas y Sugerencias
   const [fbCategory, setFbCategory] = useState("sugerencia");
-  const [fbMessage, setFbMessage] = useState("");
-  const [fbAnonymous, setFbAnonymous] = useState(false);
+  const [fbText, setFbText] = useState("");
+  const [fbAnon, setFbAnon] = useState(false);
 
-  // Valores dinámicos configurados por Administración
-  const pointsOnTimeRenewal = siteConfig?.pointsConfig?.onTimeRenewal ?? 100;
-  const pointsGoogleReview = siteConfig?.pointsConfig?.googleReview ?? 50;
-  const pointsIgStory = siteConfig?.pointsConfig?.igStory ?? 10;
+  useEffect(() => {
+    if (!selectedTrainerId && listaProfes[0]?._id) {
+      setSelectedTrainerId(listaProfes[0]._id);
+    }
+  }, [listaProfes, selectedTrainerId]);
+
+  useEffect(() => {
+    if (Array.isArray(messages)) {
+      setLocalMessages(messages);
+      return;
+    }
+    let activo = true;
+    api
+      .get("/community/messages")
+      .then((res) => {
+        if (activo) setLocalMessages(res.data?.messages || []);
+      })
+      .catch(() => {});
+    return () => {
+      activo = false;
+    };
+  }, [messages]);
+
+  const hoy = new Date().toISOString().slice(0, 10);
+  const rankingIniciado = Boolean(siteConfig?.annualRankingStarted);
   const pointsClassBooking = siteConfig?.pointsConfig?.classBooking ?? 15;
   const pointsCommunityPost = siteConfig?.pointsConfig?.communityPost ?? 20;
 
-  const handleSaveSelfRoutine = async (payload) => {
+  const premiosCanjeables = products.filter(
+    (p) => p.isRedeemable && (p.redeemCostPoints || 0) > 0,
+  );
+  const productosCatalogo = products.filter(
+    (p) => p.itemType !== "service" && p.category !== "servicios",
+  );
+  const serviciosCatalogo = products.filter(
+    (p) => p.itemType === "service" || p.category === "servicios",
+  );
+
+  // --- Handlers de Rutinas ---
+  const handlePedirRutinaProfe = async (e) => {
+    e.preventDefault();
+    const profId =
+      selectedTrainerId ||
+      user.assignedTrainer?._id ||
+      user.assignedTrainer ||
+      listaProfes[0]?._id;
+    if (!profId) {
+      notificar("Seleccioná un profesor disponible");
+      return;
+    }
+    try {
+      await api.post("/routines/request", {
+        trainerId: profId,
+        goal: routineGoal,
+        scheduleNote: routineSchedule,
+      });
+      setRoutineGoal("");
+      setRoutineSchedule("");
+      notificar("¡Solicitud enviada al profesor! Pronto cargará tu rutina.");
+      onRefresh();
+    } catch (err) {
+      notificar(
+        err.response?.data?.error || "No se pudo enviar la solicitud al profe",
+      );
+    }
+  };
+
+  const handleGuardarRutinaPropia = async (payload) => {
     try {
       await api.post("/routines", payload);
-      setMostrarConstructor(false);
-      notificar("¡Tu rutina personalizada quedó guardada!");
+      setShowSelfBuilder(false);
+      notificar("¡Tu rutina fue guardada!");
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "No se pudo guardar la rutina");
     }
   };
 
-  const handleRequestRoutine = async (e) => {
-    e.preventDefault();
-    if (!requestForm.trainerId) {
-      notificar("Elegí un profesor de la lista");
-      return;
-    }
-    setSendingRequest(true);
+  const toggleEjercicio = async (routineId, exerciseId) => {
     try {
-      await api.post("/routines/request", requestForm);
-      setShowRequestModal(false);
-      setRequestForm({ trainerId: "", goal: "", schedule: "" });
-      notificar("¡Pedido enviado al profesor! Te llegará en Mis Rutinas.");
+      await api.put(`/routines/${routineId}/exercises/${exerciseId}/toggle`);
       onRefresh();
-    } catch (err) {
-      notificar(
-        err.response?.data?.error || "No se pudo enviar la solicitud al profe",
-      );
-    } finally {
-      setSendingRequest(false);
+    } catch {
+      notificar("Error al actualizar ejercicio");
     }
   };
 
-  const abrirEditarRutina = (rut) => {
-    setEditingRoutine({
-      _id: rut._id,
-      title: rut.title || "",
-      exercises: (rut.exercises || []).map((ex) => ({
+  const iniciarEdicionRutina = (rutina) => {
+    setEditingRoutineId(rutina._id);
+    setEditRoutineTitle(rutina.title || "");
+    setEditRoutineExercises(
+      (rutina.exercises || []).map((ex) => ({
         name: ex.name || "",
         sets: ex.sets ?? 3,
-        reps: ex.reps ?? "12",
+        reps: ex.reps || "12",
         weight: ex.weight || "",
-        machineImage: ex.machineImage || null,
+        machineImage: ex.machineImage || { url: "", public_id: "" },
+        completed: Boolean(ex.completed),
       })),
-    });
+    );
   };
 
-  const handleUpdateExerciseField = (idx, field, value) => {
-    setEditingRoutine((prev) => {
-      const copia = [...prev.exercises];
-      copia[idx] = { ...copia[idx], [field]: value };
-      return { ...prev, exercises: copia };
-    });
-  };
-
-  const handleRemoveExerciseFromEdit = (idx) => {
-    setEditingRoutine((prev) => ({
-      ...prev,
-      exercises: prev.exercises.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleGuardarEdicionRutina = async (e) => {
-    e.preventDefault();
-    if (!editingRoutine) return;
+  const handleGuardarEdicionRutina = async (routineId) => {
+    if (!editRoutineTitle.trim() || editRoutineExercises.length === 0) {
+      notificar("La rutina debe tener título y al menos un ejercicio");
+      return;
+    }
     try {
-      await api.put(`/routines/${editingRoutine._id}`, {
-        title: editingRoutine.title,
-        exercises: editingRoutine.exercises,
+      await api.put(`/routines/${routineId}`, {
+        title: editRoutineTitle.trim(),
+        exercises: editRoutineExercises,
       });
-      setEditingRoutine(null);
-      notificar("¡Rutina actualizada!");
+      setEditingRoutineId("");
+      notificar("Rutina actualizada");
       onRefresh();
     } catch (err) {
-      notificar(err.response?.data?.error || "No se pudo actualizar la rutina");
+      notificar(err.response?.data?.error || "Error al editar rutina");
     }
   };
 
-  const handleEliminarRutina = (rut) => {
-    setConfirmState({
-      title: "Eliminar rutina",
-      message: `¿Querés eliminar "${rut.title}" de tus rutinas activas?`,
-      confirmText: "Eliminar",
-      variant: "danger",
-      onConfirm: async () => {
-        setConfirmState(null);
-        try {
-          await api.delete(`/routines/${rut._id}`);
-          notificar("Rutina eliminada");
-          onRefresh();
-        } catch {
-          notificar("No se pudo eliminar la rutina");
-        }
-      },
+  const confirmarEliminarRutina = async () => {
+    if (!confirmDeleteRoutine) return;
+    const id = confirmDeleteRoutine;
+    setConfirmDeleteRoutine(null);
+    try {
+      await api.delete(`/routines/${id}`);
+      notificar("Rutina eliminada");
+      onRefresh();
+    } catch {
+      notificar("No se pudo eliminar la rutina");
+    }
+  };
+
+  // --- Handlers de Clases ---
+  const handleReservar = async (cls) => {
+    const fecha = bookingDates[cls._id] || hoy;
+    try {
+      const { data } = await api.post(`/classes/${cls._id}/book`, {
+        dateStr: fecha,
+      });
+      notificar(
+        data.pointsEarned > 0
+          ? `¡Lugar reservado! Ganaste +${data.pointsEarned} pts`
+          : "¡Lugar reservado con éxito!",
+      );
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo reservar");
+    }
+  };
+
+  const handleCancelarReserva = (clsId, dateStr) => {
+    setConfirmCancel({
+      clsId,
+      dateStr,
+      message: `¿Querés cancelar tu reserva del ${dateStr}? Se descontarán los puntos sumados por esa reserva.`,
     });
   };
 
+  const confirmarCancelacion = async () => {
+    if (!confirmCancel) return;
+    const { clsId, dateStr } = confirmCancel;
+    setConfirmCancel(null);
+    try {
+      await api.delete(`/classes/${clsId}/book/${dateStr}`);
+      notificar("Reserva cancelada");
+      onRefresh();
+    } catch {
+      notificar("Error al cancelar");
+    }
+  };
+
+  // --- Handlers de Consultas y Buzón ---
+  const handleEnviarConsulta = async (e) => {
+    e.preventDefault();
+    if (!coachMsg.trim()) return;
+    try {
+      await api.post("/community/messages", {
+        targetRole: msgTargetRole,
+        body: coachMsg.trim(),
+      });
+      setCoachMsg("");
+      notificar(
+        msgTargetRole === "employee"
+          ? "Consulta enviada a Recepción"
+          : "Consulta enviada a los Profesores",
+      );
+      const res = await api.get("/community/messages");
+      setLocalMessages(res.data?.messages || []);
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo enviar la consulta");
+    }
+  };
+
+  const handleEnviarBuzon = async (e) => {
+    e.preventDefault();
+    if (!fbText.trim()) return;
+    try {
+      await api.post("/ops/feedback", {
+        category: fbCategory,
+        message: fbText.trim(),
+        isAnonymous: fbAnon,
+      });
+      setFbText("");
+      notificar("¡Gracias! Tu mensaje llegó a Administración.");
+    } catch {
+      notificar("Error al enviar al buzón");
+    }
+  };
+
+  // --- Handlers de Perfil, Avatar y Contraseña ---
   const handleGuardarPerfil = async (e) => {
     e.preventDefault();
+    if (profileForm.name.trim().length < 3) {
+      notificar("Ingresá tu nombre y apellido completo");
+      return;
+    }
     setSavingProfile(true);
     try {
       await api.put(`/ops/clients/${user._id}`, {
-        name: user.name,
-        dni: user.dni,
+        name: profileForm.name.trim(),
         phone: profileForm.phone.trim(),
         email: profileForm.email.trim(),
       });
-      notificar("¡Tus datos de contacto quedaron guardados!");
+      notificar("¡Tus datos de perfil fueron actualizados!");
       onRefresh();
     } catch (err) {
       notificar(
-        err.response?.data?.error || "No se pudieron guardar tus datos",
+        err.response?.data?.error || "No se pudieron guardar los cambios",
       );
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const handleToggleReservaFecha = async (classId) => {
+  const handleSubirFotoPerfil = async (file) => {
+    if (!file) return;
+    if (onChangeAvatar) {
+      onChangeAvatar(file);
+      return;
+    }
+    setUploadingAvatar(true);
     try {
-      const { data } = await api.post(`/classes/${classId}/toggle-book`, {
-        dateStr: selectedDate,
-      });
-      notificar(
-        data.action === "booked"
-          ? `¡Lugar reservado para esa fecha! (+${pointsClassBooking} pts)`
-          : "Reserva cancelada",
-      );
+      const fd = new FormData();
+      fd.append("imagen", file);
+      await api.put("/auth/avatar", fd);
+      notificar("¡Foto de perfil actualizada!");
       onRefresh();
+    } catch {
+      notificar("No se pudo subir la foto de perfil");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleCambiarClave = async (e) => {
+    e.preventDefault();
+    if (passForm.newPassword.length < 4) {
+      notificar("La nueva clave debe tener al menos 4 caracteres");
+      return;
+    }
+    setSavingPass(true);
+    try {
+      await api.put("/auth/change-password", passForm);
+      setPassForm({ currentPassword: "", newPassword: "" });
+      notificar("¡Contraseña actualizada correctamente!");
     } catch (err) {
-      notificar(err.response?.data?.error || "No se pudo procesar la reserva");
+      notificar(
+        err.response?.data?.error || "No se pudo cambiar la contraseña",
+      );
+    } finally {
+      setSavingPass(false);
     }
   };
 
-  const handleEnviarConsulta = async (e) => {
-    e.preventDefault();
-    if (!consultaTexto.trim()) return;
-    try {
-      await api.post("/community/messages", {
-        targetRole: "employee",
-        body: consultaTexto.trim(),
-      });
-      setConsultaTexto("");
-      notificar("Consulta enviada a Recepción (activa por 24 hs)");
-      onRefresh();
-    } catch {
-      notificar("No se pudo enviar la consulta");
-    }
-  };
-
-  const handleEnviarBuzon = async (e) => {
-    e.preventDefault();
-    if (!fbMessage.trim()) return;
-    try {
-      await api.post("/ops/feedback", {
-        category: fbCategory,
-        message: fbMessage.trim(),
-        isAnonymous: fbAnonymous,
-      });
-      setFbMessage("");
-      notificar("¡Gracias! Tu mensaje fue enviado a Administración.");
-    } catch {
-      notificar("No se pudo enviar el mensaje");
-    }
-  };
-
-  const primerDiaMes = new Date(calYear, calMonth, 1).getDay();
-  const totalDiasMes = new Date(calYear, calMonth + 1, 0).getDate();
-  const celdasCalendario = [];
-  for (let i = 0; i < primerDiaMes; i += 1) celdasCalendario.push(null);
-  for (let d = 1; d <= totalDiasMes; d += 1) {
-    celdasCalendario.push(new Date(calYear, calMonth, d));
-  }
-
-  const cambiarMes = (delta) => {
-    const nuevo = new Date(calYear, calMonth + delta, 1);
-    setCalYear(nuevo.getFullYear());
-    setCalMonth(nuevo.getMonth());
-  };
-
-  const clasesDelDiaElegido = classes
-    .filter((c) => claseAplicaEnFecha(c, selectedDate))
-    .sort((a, b) =>
-      (a.startTime || "00:00").localeCompare(b.startTime || "00:00"),
-    );
-
-  const rankingOrdenado = [...ranking].sort(
-    (a, b) =>
-      (b.points?.[rankingPeriod] || 0) - (a.points?.[rankingPeriod] || 0),
-  );
+  const activeChallenges = challengesData?.activeChallenges || [];
+  const myWins = challengesData?.myWins || [];
+  const puntosCanjeablesSocio =
+    user.points?.redeemable ?? user.points?.annual ?? 0;
 
   const TABS_SOCIO = [
-    { id: "rutinas", label: "Mis Rutinas", icon: Dumbbell },
-    { id: "clases", label: "Reservar Clases", icon: Calendar },
-    { id: "comunidad", label: "Comunidad (24 hs)", icon: Users },
+    { id: "rutinas", label: "Mi Rutina", icon: Dumbbell },
+    { id: "clases", label: "Clases", icon: Calendar },
+    { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
     { id: "ranking", label: "Ranking y Premios", icon: Trophy },
+    { id: "tienda", label: "Tienda y Canjes", icon: ShoppingBag },
     { id: "consultas", label: "Consultas y Buzón", icon: MessageSquare },
-    { id: "perfil", label: "Mi Perfil", icon: UserCircle },
+    { id: "perfil", label: "Mi Perfil", icon: User },
   ];
-
-  const obtenerEtiquetaCreador = (rut) => {
-    const creadorId = rut.createdBy?._id || rut.createdBy;
-    const creadorNombre = rut.createdBy?.name;
-    if (!creadorId || String(creadorId) === String(user._id)) {
-      return "Armada por vos";
-    }
-    if (creadorNombre) {
-      return `Armada por: Prof. ${creadorNombre}`;
-    }
-    return "Armada por el Staff CG";
-  };
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <ConfirmModal
-        open={Boolean(confirmState)}
-        title={confirmState?.title}
-        message={confirmState?.message}
-        confirmText={confirmState?.confirmText}
-        variant={confirmState?.variant}
-        onConfirm={confirmState?.onConfirm}
-        onCancel={() => setConfirmState(null)}
+        open={Boolean(confirmCancel)}
+        title="Cancelar reserva de clase"
+        message={confirmCancel?.message}
+        confirmText="Sí, cancelar reserva"
+        variant="danger"
+        onConfirm={confirmarCancelacion}
+        onCancel={() => setConfirmCancel(null)}
       />
 
-      {/* MODAL SOLICITAR RUTINA A UN PROFE */}
-      {showRequestModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleRequestRoutine}
-            className="bg-zinc-900 border border-lime-400/50 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-lime-400 font-black text-sm">
-                <UserCheck className="w-4 h-4" />
-                <span>Pedir Rutina a un Profe</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRequestModal(false)}
-                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <ConfirmModal
+        open={Boolean(confirmDeleteRoutine)}
+        title="Eliminar rutina"
+        message="¿Querés eliminar esta rutina de tu listado?"
+        confirmText="Eliminar"
+        variant="danger"
+        onConfirm={confirmarEliminarRutina}
+        onCancel={() => setConfirmDeleteRoutine(null)}
+      />
 
-            <p className="text-xs text-zinc-300">
-              Elegí con qué profesor querés entrenar y contale tu objetivo o en
-              qué horario venís al gimnasio.
-            </p>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Profesor elegido *
-                </label>
-                <select
-                  required
-                  value={requestForm.trainerId}
-                  onChange={(e) =>
-                    setRequestForm({
-                      ...requestForm,
-                      trainerId: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
-                >
-                  <option value="">Seleccionar profesor...</option>
-                  {trainers.map((tr) => (
-                    <option key={tr._id} value={tr._id}>
-                      Prof. {tr.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Objetivo (ej: Tonificar, Hipertrofia, Bajar de peso, Fuerza)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={requestForm.goal}
-                  onChange={(e) =>
-                    setRequestForm({ ...requestForm, goal: e.target.value })
-                  }
-                  placeholder="Ej: Ganar masa muscular · 4 días por semana"
-                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Horario habitual o aclaración (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={requestForm.schedule}
-                  onChange={(e) =>
-                    setRequestForm({
-                      ...requestForm,
-                      schedule: e.target.value,
-                    })
-                  }
-                  placeholder="Ej: Vengo a la tarde tipo 19 hs"
-                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3 py-2.5 text-white outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowRequestModal(false)}
-                className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={sendingRequest}
-                className="px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black cursor-pointer"
-              >
-                {sendingRequest ? "Enviando..." : "Enviar Pedido al Profe"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL EDITAR RUTINA DEL SOCIO */}
-      {editingRoutine && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={handleGuardarEdicionRutina}
-            className="bg-zinc-900 border border-sky-400/50 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div className="font-black text-sky-400 text-sm flex items-center gap-2">
-                <Pencil className="w-4 h-4" />
-                <span>Editar Rutina</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingRoutine(null)}
-                className="p-1.5 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Nombre de la rutina
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editingRoutine.title}
-                  onChange={(e) =>
-                    setEditingRoutine({
-                      ...editingRoutine,
-                      title: e.target.value,
-                    })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-white font-bold outline-none"
-                />
-              </div>
-
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {editingRoutine.exercises.map((ex, idx) => (
-                  <div
-                    key={idx}
-                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <input
-                        type="text"
-                        value={ex.name}
-                        onChange={(e) =>
-                          handleUpdateExerciseField(idx, "name", e.target.value)
-                        }
-                        className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white font-bold outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveExerciseFromEdit(idx)}
-                        className="p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
-                        title="Quitar ejercicio"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[10px] text-zinc-400 mb-0.5">
-                          Series
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={ex.sets}
-                          onChange={(e) =>
-                            handleUpdateExerciseField(
-                              idx,
-                              "sets",
-                              Number(e.target.value),
-                            )
-                          }
-                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-zinc-400 mb-0.5">
-                          Repeticiones
-                        </label>
-                        <input
-                          type="text"
-                          value={ex.reps}
-                          onChange={(e) =>
-                            handleUpdateExerciseField(
-                              idx,
-                              "reps",
-                              e.target.value,
-                            )
-                          }
-                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-zinc-400 mb-0.5">
-                          Peso / Carga
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Ej: 20 kg"
-                          value={ex.weight}
-                          onChange={(e) =>
-                            handleUpdateExerciseField(
-                              idx,
-                              "weight",
-                              e.target.value,
-                            )
-                          }
-                          className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-white outline-none"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingRoutine(null)}
-                className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black cursor-pointer"
-              >
-                Guardar Cambios
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Encabezado limpio y motivador del Socio (sin textos de cuotas ni vencimientos) */}
-      <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-bold uppercase text-lime-400">
-              Tu Espacio de Entrenamiento · CG Center Gym
-            </div>
-            <h2 className="text-xl font-black text-white mt-0.5">
-              ¡Hola {user.name}!
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              {user.assignedTrainer?.name
-                ? `Profesor de referencia: Prof. ${user.assignedTrainer.name}`
-                : "Entrená, sumá puntos y canjeá premios en el club."}
-            </p>
+      {/* Cabecera con puntos del socio + Menú móvil */}
+      <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="text-xs font-bold uppercase text-lime-400">
+            Panel del Socio · CG Center Gym
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl px-3.5 py-2 text-center">
-              <div className="text-[10px] uppercase font-bold text-zinc-400">
-                Tabla Anual
-              </div>
-              <div className="text-xl font-black text-sky-400">
-                {user.points?.annual ?? 0}
-              </div>
+          <h2 className="text-lg sm:text-xl font-black text-white mt-0.5">
+            Hola, {user.name}
+          </h2>
+          {user.assignedTrainer?.name && (
+            <div className="text-xs text-zinc-400 mt-0.5">
+              Profesor asignado:{" "}
+              <strong className="text-white">
+                {user.assignedTrainer.name}
+              </strong>
             </div>
-
-            <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl px-3.5 py-2 text-center">
-              <div className="text-[10px] uppercase font-bold text-zinc-400">
-                Canjeables
-              </div>
-              <div className="text-xl font-black text-lime-400">
-                {user.points?.redeemable ?? 0}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMenuMovil(!menuMovil)}
-              className="md:hidden bg-lime-400 text-zinc-950 font-black text-xs px-3.5 py-3 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {menuMovil ? (
-                <X className="w-4 h-4" />
-              ) : (
-                <Menu className="w-4 h-4" />
-              )}
-              <span>Menú</span>
-            </button>
-          </div>
+          )}
         </div>
 
-        {/* Aviso amigable si todavía no completó celular o correo */}
-        {(!user.phone || !user.email) && (
-          <div className="bg-sky-500/10 border border-sky-400/30 rounded-2xl p-3 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
-            <span>
-              Completá tu celular y correo en <strong>Mi Perfil</strong> para
-              recuperar tu cuenta y recibir avisos si ganás un premio.
-            </span>
-            <button
-              type="button"
-              onClick={() => setTab("perfil")}
-              className="bg-sky-400 text-zinc-950 font-black text-[11px] px-3 py-1.5 rounded-xl cursor-pointer"
-            >
-              Completar ahora
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-2xl text-center">
+            <div className="text-[10px] text-zinc-400 uppercase font-bold">
+              Tabla Anual
+            </div>
+            <div className="text-base sm:text-lg font-black text-lime-400">
+              {user.points?.annual ?? 0} pts
+            </div>
           </div>
-        )}
 
-        {/* Premios ganados en desafíos */}
-        {(challengesData?.myWins || []).map((win) => (
-          <div
-            key={win._id}
-            className="bg-amber-400/15 border border-amber-400/50 rounded-2xl p-3 text-xs text-amber-200 flex items-center gap-2"
-          >
-            <Award className="w-5 h-5 text-amber-400 shrink-0" />
-            <span>
-              🏆 <strong>¡Ganaste {win.title}!</strong> Tu premio:{" "}
-              <strong>{win.prize}</strong>. Retiralo en recepción.
-            </span>
+          <div className="bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-2xl text-center">
+            <div className="text-[10px] text-zinc-400 uppercase font-bold">
+              Canjeables
+            </div>
+            <div className="text-base sm:text-lg font-black text-sky-400">
+              {puntosCanjeablesSocio} pts
+            </div>
           </div>
-        ))}
+
+          <button
+            type="button"
+            onClick={() => setMenuMovil(!menuMovil)}
+            className="lg:hidden bg-lime-400 text-zinc-950 font-black text-xs px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            {menuMovil ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <Menu className="w-4 h-4" />
+            )}
+            <span>Menú</span>
+          </button>
+        </div>
       </div>
 
-      {/* Menú móvil */}
+      {/* Menú móvil desplegable */}
       {menuMovil && (
-        <div className="md:hidden bg-zinc-900 border border-lime-400/40 rounded-2xl p-2 space-y-1.5">
+        <div className="lg:hidden bg-zinc-900 border border-lime-400/40 rounded-2xl p-2 space-y-1.5">
           {TABS_SOCIO.map((t) => {
             const Icon = t.icon;
             return (
@@ -735,14 +500,11 @@ export default function ClientView({
               </button>
             );
           })}
-          <div className="pt-1 border-t border-zinc-800 flex justify-center">
-            <InstallAppButton logoUrl={logoUrl} />
-          </div>
         </div>
       )}
 
-      {/* Pestañas escritorio */}
-      <div className="hidden md:grid md:grid-cols-6 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      {/* Navegación escritorio */}
+      <div className="hidden lg:grid lg:grid-cols-7 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS_SOCIO.map((t) => {
           const Icon = t.icon;
           return (
@@ -750,13 +512,13 @@ export default function ClientView({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 tab === t.id
                   ? "bg-lime-400 text-zinc-950"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{t.label}</span>
             </button>
           );
@@ -764,310 +526,360 @@ export default function ClientView({
       </div>
 
       {/* =========================================================
-          PESTAÑA 1: MIS RUTINAS CON FOTO DE CADA MÁQUINA
+          PESTAÑA 1: MI RUTINA (PEDIR A UN PROFE O ARMAR PROPIA)
          ========================================================= */}
       {tab === "rutinas" && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-white text-base">
-              Tus Rutinas Activas ({routines.length})
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Solicitar rutina a un profesor + Armar rutina propia */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-lime-400" /> Pedir Rutina a
+                un Profesor
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowRequestModal(true)}
-                className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setShowSelfBuilder(!showSelfBuilder)}
+                className="bg-zinc-950 border border-lime-400/40 text-lime-300 hover:bg-lime-400 hover:text-zinc-950 font-bold text-xs px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition cursor-pointer"
               >
-                <UserCheck className="w-4 h-4" />
-                <span>Pedir Rutina a un Profe</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMostrarConstructor(!mostrarConstructor)}
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                {mostrarConstructor ? "Cerrar Constructor" : "Armar Mi Rutina"}
+                <Plus className="w-3.5 h-3.5" />
+                {showSelfBuilder ? "Cerrar Creador" : "Armar mi Propia Rutina"}
               </button>
             </div>
+
+            <form
+              onSubmit={handlePedirRutinaProfe}
+              className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs"
+            >
+              <select
+                value={selectedTrainerId}
+                onChange={(e) => setSelectedTrainerId(e.target.value)}
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              >
+                <option value="">Elegir profesor...</option>
+                {listaProfes.map((pr) => (
+                  <option key={pr._id} value={pr._id}>
+                    Prof. {pr.name}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                placeholder="Objetivo (ej: hipertrofia, bajar peso...)"
+                value={routineGoal}
+                onChange={(e) => setRoutineGoal(e.target.value)}
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              />
+
+              <input
+                type="text"
+                placeholder="Horario habitual (ej: 19 hs)"
+                value={routineSchedule}
+                onChange={(e) => setRoutineSchedule(e.target.value)}
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              />
+
+              <button
+                type="submit"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black rounded-xl py-2.5 px-4 cursor-pointer"
+              >
+                Solicitar Rutina
+              </button>
+            </form>
           </div>
 
-          {mostrarConstructor && (
+          {showSelfBuilder && (
             <MachineRoutineBuilder
               machines={machines}
+              students={[]}
               isClientSelf={true}
-              onSaveRoutine={handleSaveSelfRoutine}
+              onSaveRoutine={handleGuardarRutinaPropia}
               onPreviewImage={onPreviewImage}
             />
           )}
 
+          {/* Listado de rutinas del socio */}
           {routines.length === 0 ? (
-            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 text-center space-y-3">
-              <p className="text-xs text-zinc-400">
-                Todavía no tenés rutinas asignadas. Podés pedirle una a tu
-                profesor favorito o armar la tuya ahora mismo.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowRequestModal(true)}
-                  className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <UserCheck className="w-4 h-4" /> Pedir Rutina a un Profe
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMostrarConstructor(true)}
-                  className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Armar Mi Rutina
-                </button>
-              </div>
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-400">
+              Todavía no tenés rutinas cargadas. Pedile una a tu profesor o armá
+              la tuya con el catálogo de máquinas.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {routines.map((rut) => (
+            routines.map((rutina) => {
+              const editando = editingRoutineId === rutina._id;
+              return (
                 <div
-                  key={rut._id}
-                  className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
+                  key={rutina._id}
+                  className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 mb-1">
-                        {obtenerEtiquetaCreador(rut)}
-                      </div>
-                      <div className="font-black text-white text-base">
-                        {rut.title}
-                      </div>
-                      <div className="text-[11px] text-zinc-400">
-                        {rut.exercises?.length || 0} ejercicios · Tocá la foto
-                        para ver la máquina en grande
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => abrirEditarRutina(rut)}
-                        className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-400 cursor-pointer"
-                        title="Editar rutina"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleEliminarRutina(rut)}
-                        className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-red-400 text-zinc-400 hover:text-red-400 cursor-pointer"
-                        title="Eliminar rutina"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {(rut.exercises || []).map((ex, idx) => (
-                      <div
-                        key={idx}
-                        className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          {ex.machineImage?.url && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onPreviewImage?.({
-                                  url: ex.machineImage.url,
-                                  title: ex.name,
-                                })
-                              }
-                              className="relative w-14 h-14 rounded-xl overflow-hidden border border-zinc-700 shrink-0 cursor-pointer group"
-                            >
-                              <img
-                                src={ex.machineImage.url}
-                                alt={ex.name}
-                                className="w-full h-full object-cover"
-                              />
-                              <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white">
-                                <Eye className="w-4 h-4" />
-                              </span>
-                            </button>
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-bold text-white text-xs truncate">
-                              {ex.name}
-                            </div>
-                            <div className="text-xs text-lime-400 font-bold mt-0.5">
-                              {ex.sets} series × {ex.reps} reps
-                              {ex.weight ? ` · ${ex.weight}` : ""}
-                            </div>
+                  {editando ? (
+                    <div className="space-y-3 text-xs">
+                      <input
+                        type="text"
+                        value={editRoutineTitle}
+                        onChange={(e) => setEditRoutineTitle(e.target.value)}
+                        className="w-full bg-zinc-950 border border-lime-400/50 rounded-xl px-3 py-2 font-bold text-white outline-none"
+                      />
+                      <div className="space-y-2">
+                        {editRoutineExercises.map((ej, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5"
+                          >
+                            <input
+                              type="text"
+                              value={ej.name}
+                              onChange={(e) => {
+                                const copy = [...editRoutineExercises];
+                                copy[idx] = {
+                                  ...copy[idx],
+                                  name: e.target.value,
+                                };
+                                setEditRoutineExercises(copy);
+                              }}
+                              placeholder="Ejercicio"
+                              className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              value={ej.sets}
+                              onChange={(e) => {
+                                const copy = [...editRoutineExercises];
+                                copy[idx] = {
+                                  ...copy[idx],
+                                  sets: Number(e.target.value) || 1,
+                                };
+                                setEditRoutineExercises(copy);
+                              }}
+                              placeholder="Series"
+                              className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={ej.reps}
+                              onChange={(e) => {
+                                const copy = [...editRoutineExercises];
+                                copy[idx] = {
+                                  ...copy[idx],
+                                  reps: e.target.value,
+                                };
+                                setEditRoutineExercises(copy);
+                              }}
+                              placeholder="Reps"
+                              className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={ej.weight}
+                              onChange={(e) => {
+                                const copy = [...editRoutineExercises];
+                                copy[idx] = {
+                                  ...copy[idx],
+                                  weight: e.target.value,
+                                };
+                                setEditRoutineExercises(copy);
+                              }}
+                              placeholder="Peso / Carga"
+                              className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
                           </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingRoutineId("")}
+                          className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleGuardarEdicionRutina(rutina._id)}
+                          className="px-4 py-1.5 rounded-xl bg-lime-400 text-zinc-950 font-bold cursor-pointer"
+                        >
+                          Guardar Cambios
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="border-b border-zinc-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-bold text-white text-base sm:text-lg">
+                            {rutina.title}
+                          </h3>
+                          <p className="text-xs text-lime-400 font-semibold">
+                            {rutina.trainer?.name
+                              ? `Armada por: Prof. ${rutina.trainer.name}`
+                              : "Armada por vos"}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => iniciarEdicionRutina(rutina)}
+                            className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 text-xs px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteRoutine(rutina._id)}
+                            className="bg-zinc-950 border border-zinc-800 hover:border-red-400 text-zinc-400 hover:text-red-400 text-xs px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                          </button>
                         </div>
                       </div>
-                    ))}
-                  </div>
+
+                      <div className="space-y-2.5">
+                        {(rutina.exercises || []).map((ej) => (
+                          <div
+                            key={ej._id}
+                            className="bg-zinc-950/85 border border-zinc-800 rounded-xl p-3.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleEjercicio(rutina._id, ej._id)
+                                }
+                                className="mt-0.5 text-lime-400 cursor-pointer"
+                              >
+                                {ej.completed ? (
+                                  <CheckCircle2 className="w-5 h-5" />
+                                ) : (
+                                  <Circle className="w-5 h-5 text-zinc-500" />
+                                )}
+                              </button>
+                              <div>
+                                <div
+                                  className={`font-semibold text-sm ${
+                                    ej.completed
+                                      ? "line-through text-zinc-500"
+                                      : "text-white"
+                                  }`}
+                                >
+                                  {ej.name}
+                                </div>
+                                <div className="text-xs text-zinc-400 mt-0.5">
+                                  {ej.sets} series · {ej.reps} reps
+                                  {ej.weight ? ` · ${ej.weight}` : ""}
+                                </div>
+                              </div>
+                            </div>
+
+                            {ej.machineImage?.url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onPreviewImage?.(ej.machineImage.url, ej.name)
+                                }
+                                className="shrink-0 cursor-pointer"
+                              >
+                                <img
+                                  src={ej.machineImage.url}
+                                  alt={ej.name}
+                                  className="w-14 h-14 rounded-lg object-cover border border-zinc-700 hover:border-lime-400"
+                                />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              ))}
-            </div>
+              );
+            })
           )}
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 2: CALENDARIO MENSUAL DE RESERVA DE CLASES
+          PESTAÑA 2: CLASES GRUPALES Y RESERVAS
          ========================================================= */}
       {tab === "clases" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-6 bg-zinc-900/85 border border-zinc-800 rounded-3xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => cambiarMes(-1)}
-                className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400 cursor-pointer"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {classes.map((cls) => {
+            const fechaElegida = bookingDates[cls._id] || hoy;
+            const reservasFecha = (cls.bookings || []).filter(
+              (b) => b.dateStr === fechaElegida,
+            );
+            const yaAnotado = reservasFecha.some(
+              (b) => String(b.user?._id || b.user) === String(user._id),
+            );
+            const cupoActual = reservasFecha.length;
+
+            return (
+              <div
+                key={cls._id}
+                className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
               >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="font-black text-white text-base">
-                {MESES_NOMBRE[calMonth]} {calYear}
-              </div>
-              <button
-                type="button"
-                onClick={() => cambiarMes(1)}
-                className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+                <div>
+                  <div className="text-xs font-bold text-lime-400">
+                    {cls.dayOfWeek} · {cls.startTime} hs
+                  </div>
+                  <div className="font-bold text-white text-base">
+                    {cls.title}
+                  </div>
+                  <div className="text-xs text-zinc-400 mt-0.5">
+                    Profe: {cls.trainer?.name || "Equipo CG"} · Cupos:{" "}
+                    <strong className="text-white">
+                      {cupoActual}/{cls.maxCapacity}
+                    </strong>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-zinc-500">
-              <span>Dom</span>
-              <span>Lun</span>
-              <span>Mar</span>
-              <span>Mié</span>
-              <span>Jue</span>
-              <span>Vie</span>
-              <span>Sáb</span>
-            </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <input
+                    type="date"
+                    value={fechaElegida}
+                    min={hoy}
+                    onChange={(e) =>
+                      setBookingDates({
+                        ...bookingDates,
+                        [cls._id]: e.target.value,
+                      })
+                    }
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+                  />
 
-            <div className="grid grid-cols-7 gap-1.5">
-              {celdasCalendario.map((fechaObj, idx) => {
-                if (!fechaObj) return <div key={`empty-${idx}`} />;
-                const fStr = toDateStr(fechaObj);
-                const esDomingo = fechaObj.getDay() === 0;
-                const tieneClases = classes.some((c) =>
-                  claseAplicaEnFecha(c, fStr),
-                );
-                const estoyAnotado = classes.some((c) =>
-                  (c.dateBookings || []).some(
-                    (b) =>
-                      b.date === fStr && (b.user?._id || b.user) === user._id,
-                  ),
-                );
-                const seleccionado = fStr === selectedDate;
-
-                return (
-                  <button
-                    key={fStr}
-                    type="button"
-                    disabled={esDomingo}
-                    onClick={() => setSelectedDate(fStr)}
-                    className={`h-11 rounded-xl flex flex-col items-center justify-center text-xs font-bold transition cursor-pointer ${
-                      esDomingo
-                        ? "bg-zinc-950/40 text-zinc-700 cursor-not-allowed"
-                        : seleccionado
-                          ? "bg-lime-400 text-zinc-950 font-black"
-                          : estoyAnotado
-                            ? "bg-emerald-500/20 border border-emerald-400 text-emerald-200"
-                            : "bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-200"
-                    }`}
-                  >
-                    <span>{fechaObj.getDate()}</span>
-                    {tieneClases && !esDomingo && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
-                          seleccionado ? "bg-zinc-950" : "bg-lime-400"
-                        }`}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 bg-zinc-900/85 border border-zinc-800 rounded-3xl p-5 space-y-4">
-            <div>
-              <div className="text-xs font-bold uppercase text-lime-400">
-                Clases del {selectedDate.split("-").reverse().join("/")}
-              </div>
-              <h3 className="font-black text-white text-base mt-0.5">
-                Reservá tu lugar (+{pointsClassBooking} pts por clase)
-              </h3>
-            </div>
-
-            {clasesDelDiaElegido.length === 0 ? (
-              <div className="text-xs text-zinc-500 py-8 text-center">
-                No hay clases grupales programadas para este día. Sala de
-                musculación libre todo el día.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {clasesDelDiaElegido.map((cls) => {
-                  const inscriptosFecha = (cls.dateBookings || []).filter(
-                    (b) => b.date === selectedDate,
-                  );
-                  const yaReserve = inscriptosFecha.some(
-                    (b) => (b.user?._id || b.user) === user._id,
-                  );
-
-                  return (
-                    <div
-                      key={cls._id}
-                      className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+                  {yaAnotado ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCancelarReserva(cls._id, fechaElegida)
+                      }
+                      className="flex-1 bg-zinc-800 hover:bg-red-500/20 text-lime-400 hover:text-red-300 border border-lime-400/40 font-bold py-2 px-3 rounded-xl cursor-pointer"
                     >
-                      <div>
-                        <div className="text-xs font-black text-lime-400 flex items-center gap-2">
-                          <span>{cls.startTime} hs</span>
-                          {cls.price && (
-                            <span className="bg-amber-400/15 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-full text-[10px]">
-                              {cls.price}
-                            </span>
-                          )}
-                        </div>
-                        <div className="font-bold text-white text-sm">
-                          {cls.title}
-                        </div>
-                        <div className="text-[11px] text-zinc-400">
-                          Profe: {cls.trainer?.name || "Staff CG"} · Cupos:{" "}
-                          {inscriptosFecha.length}/{cls.maxCapacity}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleReservaFecha(cls._id)}
-                        className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
-                          yaReserve
-                            ? "bg-red-500/20 border border-red-500/40 text-red-300"
-                            : "bg-lime-400 hover:bg-lime-300 text-zinc-950"
-                        }`}
-                      >
-                        {yaReserve
-                          ? "Cancelar reserva"
-                          : `Reservar (+${pointsClassBooking} pts)`}
-                      </button>
-                    </div>
-                  );
-                })}
+                      Reservado ✓ (Cancelar)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleReservar(cls)}
+                      className="flex-1 bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black py-2 px-3 rounded-xl cursor-pointer"
+                    >
+                      Reservar Lugar
+                      {rankingIniciado && pointsClassBooking > 0
+                        ? ` (+${pointsClassBooking} pts)`
+                        : ""}
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
+            );
+          })}
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 3: COMUNIDAD UNIFICADA (24 HS)
+          PESTAÑA 3: COMUNIDAD CG CENTER GYM (CON ANUNCIOS)
          ========================================================= */}
       {tab === "comunidad" && (
         <CommunityFeedPanel
@@ -1075,7 +887,7 @@ export default function ClientView({
           posts={posts}
           communityAds={siteConfig?.communityAds || []}
           pointsForPost={pointsCommunityPost}
-          annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
+          annualRankingStarted={rankingIniciado}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}
           notificar={notificar}
@@ -1083,98 +895,73 @@ export default function ClientView({
       )}
 
       {/* =========================================================
-          PESTAÑA 4: RANKING Y DESAFÍOS
+          PESTAÑA 4: RANKING ANUAL Y DESAFÍOS
          ========================================================= */}
       {tab === "ranking" && (
         <div className="space-y-4">
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-white">¿Cómo sumar puntos?</span>
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-lime-400 font-bold">
-                Cuota al día: +{pointsOnTimeRenewal} pts
-              </span>
-              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-amber-300 font-bold">
-                Reseña Google: +{pointsGoogleReview} pts
-              </span>
-              {pointsCommunityPost > 0 && (
-                <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-sky-300 font-bold">
-                  Post Comunidad: +{pointsCommunityPost} pts
-                </span>
-              )}
-              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-emerald-300 font-bold">
-                Clase reservada: +{pointsClassBooking} pts
-              </span>
-              <span className="bg-zinc-950 border border-zinc-800 px-2.5 py-1 rounded-full text-pink-300 font-bold">
-                Historia IG: +{pointsIgStory} pts
-              </span>
-            </div>
-          </div>
-
-          {(challengesData?.activeChallenges || []).map((ch) => (
+          {myWins.map((w) => (
             <div
-              key={ch._id}
-              className="bg-lime-400/10 border border-lime-400/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
+              key={w._id}
+              className="bg-amber-400/15 border border-amber-400/50 rounded-2xl p-4 text-xs text-amber-200"
             >
-              <div>
-                <div className="font-black text-white text-sm">{ch.title}</div>
-                <div className="text-lime-300">Premio: {ch.prize}</div>
-              </div>
-              <div className="text-zinc-300">
-                Cierra:{" "}
-                <strong>
-                  {new Date(ch.endDate).toLocaleDateString("es-AR")}
-                </strong>
-              </div>
+              🏆 <strong>¡Felicitaciones!</strong> Ganaste el desafío{" "}
+              <strong>{w.title}</strong> con{" "}
+              <strong>{w.winner?.points} pts</strong>. Premio:{" "}
+              <strong>{w.prize}</strong>.
             </div>
           ))}
 
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <Star className="w-4 h-4 text-lime-400" /> Tabla de Posiciones
-              </h3>
-              <div className="flex gap-1.5">
-                {[
-                  { id: "weekly", label: "Semanal" },
-                  { id: "monthly", label: "Mensual" },
-                  { id: "annual", label: "Anual" },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setRankingPeriod(p.id)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer ${
-                      rankingPeriod === p.id
-                        ? "bg-lime-400 text-zinc-950"
-                        : "bg-zinc-950 text-zinc-400 border border-zinc-800"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+          {activeChallenges.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {activeChallenges.map((ch) => (
+                <div
+                  key={ch._id}
+                  className="bg-gradient-to-br from-lime-400/15 to-zinc-900 border border-lime-400/40 rounded-2xl p-4"
+                >
+                  <span className="text-[10px] font-black uppercase bg-lime-400 text-zinc-950 px-2 py-0.5 rounded-full">
+                    Desafío{" "}
+                    {ch.period === "weekly"
+                      ? "Semanal"
+                      : ch.period === "monthly"
+                        ? "Mensual"
+                        : "Anual"}
+                  </span>
+                  <div className="font-bold text-white text-sm mt-1.5">
+                    {ch.title}
+                  </div>
+                  <div className="text-xs text-lime-400 font-semibold mt-0.5">
+                    Premio: {ch.prize}
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-1">
+                    Cierra: {new Date(ch.endDate).toLocaleDateString("es-AR")}
+                  </div>
+                </div>
+              ))}
             </div>
+          )}
 
-            <div className="divide-y divide-zinc-800">
-              {rankingOrdenado.slice(0, 20).map((r, idx) => {
-                const esYo = r._id === user._id;
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-lime-400" /> Tabla Anual de Socios
+            </h3>
+            <div className="space-y-2">
+              {ranking.map((s, idx) => {
+                const esYo = String(s._id) === String(user._id);
                 return (
                   <div
-                    key={r._id}
-                    className={`py-3 flex items-center justify-between text-xs ${
-                      esYo ? "text-lime-400 font-black" : "text-zinc-200"
+                    key={s._id}
+                    className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs border ${
+                      esYo
+                        ? "bg-lime-400/15 border-lime-400/50"
+                        : "bg-zinc-950/85 border-zinc-800"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 text-center font-black">
-                        #{idx + 1}
-                      </span>
-                      <span>
-                        {r.name} {esYo ? "(Vos)" : ""}
-                      </span>
-                    </div>
-                    <span className="font-bold">
-                      {r.points?.[rankingPeriod] || 0} pts
+                    <span className="font-semibold text-white">
+                      <strong className="text-lime-400 mr-2">#{idx + 1}</strong>
+                      {s.name} {esYo ? "(Vos)" : ""}
+                    </span>
+                    <span className="text-lime-400 font-black">
+                      {s.points?.annual ?? 0} pts
                     </span>
                   </div>
                 );
@@ -1185,213 +972,357 @@ export default function ClientView({
       )}
 
       {/* =========================================================
-          PESTAÑA 5: CONSULTAS A RECEPCIÓN Y BUZÓN DE SUGERENCIAS
+          PESTAÑA 5: TIENDA, SERVICIOS Y CANJES POR PUNTOS
          ========================================================= */}
-      {tab === "consultas" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+      {tab === "tienda" && (
+        <div className="space-y-5">
+          <div className="bg-zinc-900/85 border border-sky-400/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
-              <h3 className="font-bold text-white text-base">
-                Consulta Rápida a Recepción
-              </h3>
-              <p className="text-xs text-zinc-400">
-                Consultá horarios, cuotas o clases (el hilo dura 24 hs).
+              <strong className="text-white text-sm">
+                Tus puntos disponibles para canje:{" "}
+                <span className="text-sky-400">
+                  {puntosCanjeablesSocio} pts
+                </span>
+              </strong>
+              <p className="text-zinc-400 mt-0.5">
+                Solicitá tus compras o canjes de premios directamente en
+                Recepción.
               </p>
-            </div>
-
-            <form onSubmit={handleEnviarConsulta} className="flex gap-2">
-              <input
-                type="text"
-                value={consultaTexto}
-                onChange={(e) => setConsultaTexto(e.target.value)}
-                placeholder="Escribí tu consulta..."
-                className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
-              />
-              <button
-                type="submit"
-                className="bg-lime-400 text-zinc-950 font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" /> Enviar
-              </button>
-            </form>
-
-            <div className="space-y-2.5 max-h-72 overflow-y-auto">
-              {messages.map((m) => (
-                <div
-                  key={m._id}
-                  className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-1.5"
-                >
-                  <div className="text-zinc-200">{m.body}</div>
-                  {m.replies?.map((rep, i) => (
-                    <div
-                      key={i}
-                      className="pl-3 border-l-2 border-lime-400 text-lime-300"
-                    >
-                      <strong>{rep.sender?.name || "Recepción"}:</strong>{" "}
-                      {rep.body}
-                    </div>
-                  ))}
-                </div>
-              ))}
             </div>
           </div>
 
-          <form
-            onSubmit={handleEnviarBuzon}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
-          >
-            <div>
-              <h3 className="font-bold text-white text-base">
-                Buzón Directo a Administración
+          {premiosCanjeables.length > 0 && (
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white text-sm">
+                Premios Canjeables por Puntos
               </h3>
-              <p className="text-xs text-zinc-400">
-                Dejá tu sugerencia o comentario (podés hacerlo de forma
-                anónima).
-              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {premiosCanjeables.map((p) => {
+                  const alcanza =
+                    puntosCanjeablesSocio >= (p.redeemCostPoints || 0);
+                  return (
+                    <div
+                      key={p._id}
+                      className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
+                    >
+                      <div className="font-bold text-white">{p.name}</div>
+                      <div className="text-amber-300 font-black">
+                        Canje: {p.redeemCostPoints} pts
+                      </div>
+                      <div
+                        className={`text-[11px] font-semibold ${
+                          alcanza ? "text-emerald-400" : "text-zinc-500"
+                        }`}
+                      >
+                        {alcanza
+                          ? "✓ Te alcanzan tus puntos"
+                          : `Te faltan ${(p.redeemCostPoints || 0) - puntosCanjeablesSocio} pts`}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
+          )}
 
-            <select
-              value={fbCategory}
-              onChange={(e) => setFbCategory(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
-            >
-              <option value="sugerencia">Sugerencia de mejora</option>
-              <option value="felicitacion">Felicitación al equipo</option>
-              <option value="queja">Reclamo / Queja</option>
-            </select>
+          {productosCatalogo.length > 0 && (
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white text-sm">
+                Suplementos, Cantina e Indumentaria
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {productosCatalogo.map((p) => (
+                  <div
+                    key={p._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
+                  >
+                    <div className="text-[10px] uppercase text-zinc-400">
+                      {CATEGORIA_LABEL[p.category] || "Producto"}
+                    </div>
+                    <div className="font-bold text-white">{p.name}</div>
+                    <div className="text-lime-400 font-black">
+                      ${p.price.toLocaleString("es-AR")}{" "}
+                      <span className="text-zinc-400 font-normal">
+                        · +{p.pointsAwarded} pts
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
-            <textarea
-              rows={3}
-              required
-              value={fbMessage}
-              onChange={(e) => setFbMessage(e.target.value)}
-              placeholder="Escribí tu mensaje para Administración..."
-              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs outline-none resize-none"
-            />
-
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={fbAnonymous}
-                onChange={(e) => setFbAnonymous(e.target.checked)}
-                className="accent-lime-400"
-              />
-              Enviar de forma anónima
-            </label>
-
-            <button
-              type="submit"
-              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
-            >
-              Enviar al Buzón
-            </button>
-          </form>
+          {serviciosCatalogo.length > 0 && (
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white text-sm">
+                Servicios del Gimnasio
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {serviciosCatalogo.map((s) => (
+                  <div
+                    key={s._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-1"
+                  >
+                    <div className="font-bold text-white">{s.name}</div>
+                    <div className="text-sky-400 font-black">
+                      ${s.price.toLocaleString("es-AR")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 6: MI PERFIL (CELULAR, MAIL, FOTO Y CLAVE)
+          PESTAÑA 6: CONSULTAS A RECEPCIÓN/PROFES Y BUZÓN
          ========================================================= */}
-      {tab === "perfil" && (
-        <div className="max-w-xl mx-auto bg-zinc-900/85 border border-zinc-800 rounded-3xl p-6 space-y-5">
-          <div className="flex items-center gap-4">
-            <label
-              className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-lime-400 cursor-pointer shrink-0 group"
-              title="Cambiar foto de perfil"
-            >
-              <img
-                src={
-                  user.avatar?.url ||
-                  `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                    user.name,
-                  )}&background=a3e635&color=09090b&bold=true`
-                }
-                alt={user.name}
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white">
-                <Camera className="w-4 h-4" />
-              </span>
-              <input
-                type="file"
-                accept="image/*,.heic,.heif"
-                className="hidden"
-                onChange={onChangeAvatar}
-              />
-            </label>
-
-            <div>
-              <h3 className="font-black text-white text-lg">{user.name}</h3>
-              <div className="text-xs text-zinc-400">
-                DNI: <strong>{user.dni || "S/D"}</strong>
-              </div>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-lime-400 mt-1 cursor-pointer hover:underline">
-                <Camera className="w-3.5 h-3.5" /> Cambiar foto de perfil
-                <input
-                  type="file"
-                  accept="image/*,.heic,.heif"
-                  className="hidden"
-                  onChange={onChangeAvatar}
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="bg-sky-500/10 border border-sky-400/30 rounded-2xl p-3.5 text-xs text-sky-200 leading-relaxed">
-            Completá tu celular y correo para poder recuperar tu cuenta y
-            recibir avisos si ganás un premio.
-          </div>
-
-          <form onSubmit={handleGuardarPerfil} className="space-y-3 text-xs">
-            <div>
-              <label className="block text-zinc-400 mb-1">
-                Celular / WhatsApp
-              </label>
-              <input
-                type="text"
-                value={profileForm.phone}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, phone: e.target.value })
-                }
-                placeholder="Ej: 3815123456"
-                className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-zinc-400 mb-1">
-                Correo electrónico
-              </label>
-              <input
-                type="email"
-                value={profileForm.email}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, email: e.target.value })
-                }
-                placeholder="tuemail@ejemplo.com"
-                className="w-full bg-zinc-950 border border-zinc-800 focus:border-lime-400 rounded-xl px-3.5 py-2.5 text-white outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onOpenChangePassword}
-                className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+      {tab === "consultas" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Consultas 24h */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-sm">
+              Consulta Rápida (Recepción o Profesores)
+            </h3>
+            <form onSubmit={handleEnviarConsulta} className="space-y-3 text-xs">
+              <select
+                value={msgTargetRole}
+                onChange={(e) => setMsgTargetRole(e.target.value)}
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
               >
-                <KeyRound className="w-3.5 h-3.5" /> Cambiar Contraseña
-              </button>
+                <option value="employee">
+                  Recepción (Cuotas, turnos, limpieza, horarios)
+                </option>
+                <option value="trainer">
+                  Profesores (Ejercicios, técnica, rutinas)
+                </option>
+              </select>
+
+              <textarea
+                rows={3}
+                required
+                value={coachMsg}
+                onChange={(e) => setCoachMsg(e.target.value)}
+                placeholder="Escribí tu consulta o aviso acá..."
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 outline-none resize-none"
+              />
 
               <button
                 type="submit"
-                disabled={savingProfile}
-                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black text-xs px-5 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Save className="w-3.5 h-3.5" />
-                {savingProfile ? "Guardando..." : "Guardar Datos"}
+                <Send className="w-3.5 h-3.5" /> Enviar Consulta
               </button>
+            </form>
+
+            {localMessages.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-zinc-800">
+                <div className="text-[11px] font-bold text-zinc-400">
+                  Tus consultas recientes (24 hs):
+                </div>
+                {localMessages.map((m) => (
+                  <div
+                    key={m._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-1.5"
+                  >
+                    <p className="text-zinc-200">{m.body}</p>
+                    {(m.replies || []).map((r, i) => (
+                      <div
+                        key={i}
+                        className="pl-2.5 border-l-2 border-lime-400 text-lime-300"
+                      >
+                        <strong>{r.sender?.name || "Staff"}:</strong> {r.body}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Buzón directo a Administración */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-sm">
+              Buzón de Sugerencias y Reclamos (Administración)
+            </h3>
+            <form onSubmit={handleEnviarBuzon} className="space-y-3 text-xs">
+              <select
+                value={fbCategory}
+                onChange={(e) => setFbCategory(e.target.value)}
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              >
+                <option value="sugerencia">Sugerencia de mejora</option>
+                <option value="reclamo">Reclamo / Inconveniente</option>
+                <option value="felicitacion">Felicitación al equipo</option>
+              </select>
+
+              <textarea
+                rows={3}
+                required
+                value={fbText}
+                onChange={(e) => setFbText(e.target.value)}
+                placeholder="Contanos tu sugerencia o reclamo..."
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 outline-none resize-none"
+              />
+
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={fbAnon}
+                  onChange={(e) => setFbAnon(e.target.checked)}
+                />
+                <span>Enviar de forma anónima</span>
+              </label>
+
+              <button
+                type="submit"
+                className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                Enviar a Administración
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 7: MI PERFIL, AVATAR Y CAMBIO DE CONTRASEÑA
+         ========================================================= */}
+      {tab === "perfil" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Datos personales y foto */}
+          <form
+            onSubmit={handleGuardarPerfil}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center gap-4">
+              {user.avatar?.url ? (
+                <img
+                  src={user.avatar.url}
+                  alt={user.name}
+                  className="w-16 h-16 rounded-2xl object-cover border border-lime-400/50"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center font-black text-lime-400 text-lg">
+                  {(user.name || "CG").slice(0, 2).toUpperCase()}
+                </div>
+              )}
+
+              <div>
+                <div className="font-bold text-white text-sm">{user.name}</div>
+                <div className="text-zinc-400">DNI: {user.dni || "S/D"}</div>
+                <label className="mt-1.5 inline-flex items-center gap-1.5 bg-zinc-950 border border-zinc-700 hover:border-lime-400 text-lime-300 px-3 py-1.5 rounded-xl cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {uploadingAvatar ? "Subiendo..." : "Cambiar Foto"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.heic,.heif"
+                    className="hidden"
+                    onChange={(e) => handleSubirFotoPerfil(e.target.files?.[0])}
+                  />
+                </label>
+              </div>
             </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Nombre y Apellido
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.name}
+                  onChange={(e) =>
+                    setProfileForm({ ...profileForm, name: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Teléfono / WhatsApp
+                </label>
+                <input
+                  type="text"
+                  value={profileForm.phone}
+                  onChange={(e) =>
+                    setProfileForm({ ...profileForm, phone: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Correo electrónico
+                </label>
+                <input
+                  type="email"
+                  value={profileForm.email}
+                  onChange={(e) =>
+                    setProfileForm({ ...profileForm, email: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingProfile ? "Guardando..." : "Guardar Datos"}
+            </button>
           </form>
+
+          {/* Cambiar clave + Instalar App */}
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCambiarClave}
+              className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3 text-xs"
+            >
+              <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-lime-400" /> Cambiar Mi
+                Contraseña
+              </h3>
+              <input
+                type="password"
+                required
+                placeholder="Contraseña actual"
+                value={passForm.currentPassword}
+                onChange={(e) =>
+                  setPassForm({ ...passForm, currentPassword: e.target.value })
+                }
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              />
+              <input
+                type="password"
+                required
+                placeholder="Nueva contraseña (mín. 4 caracteres)"
+                value={passForm.newPassword}
+                onChange={(e) =>
+                  setPassForm({ ...passForm, newPassword: e.target.value })
+                }
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingPass}
+                className="bg-zinc-800 hover:bg-zinc-700 text-lime-400 font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                {savingPass ? "Actualizando..." : "Actualizar Contraseña"}
+              </button>
+            </form>
+
+            <InstallAppButton />
+          </div>
         </div>
       )}
     </div>

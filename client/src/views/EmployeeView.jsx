@@ -1,40 +1,46 @@
 import { useState } from "react";
 import {
+  UserCheck,
+  MessageCircle,
+  Calendar,
+  Wrench,
+  Package,
+  ThumbsUp,
   Search,
-  ShoppingBag,
-  Dumbbell,
-  UserPlus,
+  KeyRound,
   Check,
   X,
-  Sparkles,
+  Plus,
   Camera,
   Star,
-  KeyRound,
-  Package,
-  MessageCircle,
-  UserCheck,
-  Users,
+  ShoppingBag,
+  Sparkles,
+  UserPlus,
+  Pencil,
+  Trash2,
   Phone,
   Mail,
-  Pencil,
+  Dumbbell,
 } from "lucide-react";
-import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
-import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import StaffChatPanel from "../components/StaffChatPanel";
+import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import ConfirmModal from "../components/ConfirmModal";
+import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import api from "../services/api";
 
 const CATEGORIAS_PROD = [
   { id: "suplementos", label: "Suplementos" },
   { id: "bebidas", label: "Bebidas / Cantina" },
-  { id: "ropa", label: "Ropa / Indumentaria" },
-  { id: "accesorios", label: "Accesorios" },
+  { id: "indumentaria", label: "Indumentaria / Ropa" },
+  { id: "servicios", label: "Servicios" },
+  { id: "otro", label: "Otros / Accesorios" },
 ];
 
 export default function EmployeeView({
   user,
   siteConfig,
   machines = [],
+  classes = [],
   staffUsers = [],
   products = [],
   posts = [],
@@ -43,15 +49,20 @@ export default function EmployeeView({
   onPreviewImage,
   notificar,
 }) {
+  const puedeDarPuntos = Boolean(user.permissions?.canGivePoints);
+  const puedeGestionarStock = Boolean(user.permissions?.canManageStock);
+  const puedeRegistrarSocios = Boolean(user.permissions?.canRegisterClients);
+  const puedeCrearRutinas = Boolean(user.permissions?.canCreateRoutines);
+
   const [tab, setTab] = useState("socios");
   const [confirmState, setConfirmState] = useState(null);
 
-  const [busqueda, setBusqueda] = useState("");
-  const [managedClientId, setManagedClientId] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState("");
-  const [qtyProducto, setQtyProducto] = useState(1);
+  const [search, setSearch] = useState("");
+  const [selectedClientId, setSelectedClientId] = useState("");
+  const [selectedProdId, setSelectedProdId] = useState("");
+  const [prodQty, setProdQty] = useState(1);
 
-  const [newClient, setNewClient] = useState({
+  const [newClientForm, setNewClientForm] = useState({
     name: "",
     dni: "",
     phone: "",
@@ -68,102 +79,92 @@ export default function EmployeeView({
     assignedTrainer: "",
   });
 
+  // Cargar y editar Productos y Servicios
   const [newProd, setNewProd] = useState({
     name: "",
+    itemType: "product",
     category: "suplementos",
     stock: "10",
     price: "",
     pointsAwarded: "10",
+    isRedeemable: false,
+    redeemCostPoints: "0",
   });
 
-  const puedeDarPuntos = Boolean(user.permissions?.canGivePoints);
-  const puedeGestionarStock = Boolean(user.permissions?.canManageStock);
-  const puedeRegistrarSocios = Boolean(user.permissions?.canRegisterClients);
-  const puedeArmarRutinas = Boolean(user.permissions?.canCreateRoutines);
+  const [editingProdId, setEditingProdId] = useState("");
+  const [editProdForm, setEditProdForm] = useState({
+    name: "",
+    itemType: "product",
+    category: "suplementos",
+    stock: "0",
+    price: "",
+    pointsAwarded: "0",
+    isRedeemable: false,
+    redeemCostPoints: "0",
+  });
 
-  const igPoints = siteConfig?.pointsConfig?.igStory ?? 10;
-  const googlePoints = siteConfig?.pointsConfig?.googleReview ?? 50;
+  const hayDesafioActivo = Boolean(siteConfig?.hasActiveChallenge);
+
+  const [reportMachineId, setReportMachineId] = useState(
+    machines[0]?._id || "",
+  );
+  const [reportIssue, setReportIssue] = useState("");
+
+  const [selectedClassId, setSelectedClassId] = useState(classes[0]?._id || "");
+  const [selectedDate, setSelectedDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [clientIdToBook, setClientIdToBook] = useState("");
 
   const profesores = staffUsers.filter(
     (u) => u.role === "trainer" || u.permissions?.canCreateRoutines === true,
   );
-
-  const solicitudesPendientes = staffUsers.filter(
+  const clientesPendientes = staffUsers.filter(
     (u) => u.role === "client" && u.approvalStatus === "pending",
   );
-
-  const sociosAprobados = staffUsers.filter(
+  const clientesAprobados = staffUsers.filter(
     (u) => u.role === "client" && u.approvalStatus !== "pending",
   );
 
-  const q = busqueda.trim().toLowerCase();
-  const sociosFiltrados = q
-    ? sociosAprobados.filter(
-        (u) =>
-          u.name.toLowerCase().includes(q) ||
-          (u.dni && u.dni.includes(q.replace(/\D/g, "") || q)) ||
-          (u.phone && u.phone.toLowerCase().includes(q)),
+  const q = search.trim().toLowerCase();
+  const clientesFiltrados = q
+    ? clientesAprobados.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          (c.dni && c.dni.toLowerCase().includes(q)) ||
+          (c.phone && c.phone.toLowerCase().includes(q)),
       )
-    : sociosAprobados.slice(0, 40);
+    : clientesAprobados.slice(0, 35);
 
-  const handleAprobarSocio = async (socio) => {
-    try {
-      await api.post(`/ops/clients/${socio._id}/approve`);
-      notificar(`¡Acceso aprobado para ${socio.name}!`);
-      onRefresh();
-    } catch (err) {
-      notificar(err.response?.data?.error || "No se pudo aprobar la solicitud");
-    }
-  };
-
-  const handleRechazarSocio = (socio) => {
-    setConfirmState({
-      title: "Rechazar solicitud",
-      message: `¿Querés rechazar y eliminar la solicitud de ${socio.name}?`,
-      confirmText: "Rechazar",
-      variant: "danger",
-      onConfirm: async () => {
-        setConfirmState(null);
-        try {
-          await api.delete(`/ops/clients/${socio._id}/reject`);
-          notificar("Solicitud rechazada");
-          onRefresh();
-        } catch {
-          notificar("Error al rechazar solicitud");
-        }
-      },
-    });
-  };
-
-  const handleAltaSocio = async (e) => {
+  const handleCrearSocioRapido = async (e) => {
     e.preventDefault();
     try {
       await api.post("/ops/clients", {
-        ...newClient,
-        assignedTrainer: newClient.assignedTrainer || null,
+        ...newClientForm,
+        assignedTrainer: newClientForm.assignedTrainer || null,
       });
-      setNewClient({
+      setNewClientForm({
         name: "",
         dni: "",
         phone: "",
         email: "",
         assignedTrainer: "",
       });
-      notificar("¡Socio registrado con éxito (Clave inicial = DNI)!");
+      notificar("¡Socio registrado con éxito (Clave = DNI)!");
       onRefresh();
     } catch (err) {
-      notificar(err.response?.data?.error || "No se pudo registrar el socio");
+      notificar(err.response?.data?.error || "No se pudo registrar al socio");
     }
   };
 
-  const abrirEdicionSocio = (s) => {
-    setEditingClientId(s._id);
+  const abrirEdicionSocio = (c) => {
+    setEditingClientId(c._id);
     setEditClientForm({
-      name: s.name || "",
-      dni: s.dni || "",
-      phone: s.phone || "",
-      email: s.email || "",
-      assignedTrainer: s.assignedTrainer?._id || s.assignedTrainer || "",
+      name: c.name || "",
+      dni: c.dni || "",
+      phone: c.phone || "",
+      email: c.email || "",
+      assignedTrainer: c.assignedTrainer?._id || c.assignedTrainer || "",
     });
   };
 
@@ -181,50 +182,66 @@ export default function EmployeeView({
     }
   };
 
-  const handlePromoSocio = async (socio, promoType) => {
+  const handleAprobar = async (cliente) => {
     try {
-      const { data } = await api.post(`/ops/clients/${socio._id}/promo`, {
-        promoType,
-      });
-      notificar(`¡+${data.pointsAwarded} pts acreditados a ${socio.name}!`);
+      await api.post(`/ops/clients/${cliente._id}/approve`);
+      notificar(`¡Acceso aprobado para ${cliente.name}!`);
       onRefresh();
-    } catch (err) {
-      notificar(
-        err.response?.data?.error || "No se pudieron acreditar los puntos",
-      );
+    } catch {
+      notificar("Error al aprobar solicitud");
     }
   };
 
-  const handleOperacionProducto = async (socio, mode) => {
-    const prodId = selectedProductId || products[0]?._id;
+  const handleRechazar = (cliente) => {
+    setConfirmState({
+      title: "Rechazar solicitud",
+      message: `¿Rechazar la solicitud de ingreso de ${cliente.name}?`,
+      confirmText: "Rechazar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/ops/clients/${cliente._id}/reject`);
+          notificar("Solicitud rechazada");
+          onRefresh();
+        } catch {
+          notificar("Error al rechazar");
+        }
+      },
+    });
+  };
+
+  const handlePromoSocio = async (cliente, promoType) => {
+    try {
+      const { data } = await api.post(`/ops/clients/${cliente._id}/promo`, {
+        promoType,
+      });
+      notificar(`¡+${data.pointsAwarded} pts acreditados a ${cliente.name}!`);
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al acreditar puntos");
+    }
+  };
+
+  const handleOperacionProducto = async (cliente, mode) => {
+    const prodId = selectedProdId || products[0]?._id;
     if (!prodId) return;
     try {
       await api.post("/ops/transactions", {
-        clientId: socio._id,
+        clientId: cliente._id,
         productId: prodId,
         mode,
-        quantity: Number(qtyProducto) || 1,
+        quantity: Number(prodQty) || 1,
       });
-      setQtyProducto(1);
+      setProdQty(1);
       notificar(
         mode === "redeem"
-          ? `¡Canje registrado para ${socio.name}!`
-          : `¡Venta y puntos acreditados a ${socio.name}!`,
+          ? `¡Canje registrado para ${cliente.name}!`
+          : `¡Venta y puntos registrados para ${cliente.name}!`,
       );
       onRefresh();
     } catch (err) {
-      notificar(
-        err.response?.data?.error || "No se pudo completar la operación",
-      );
-    }
-  };
-
-  const handleResetDni = async (socio) => {
-    try {
-      await api.post(`/ops/clients/${socio._id}/reset-password-dni`);
-      notificar(`Clave restablecida al DNI (${socio.dni})`);
-    } catch {
-      notificar("Error al restablecer clave");
+      notificar(err.response?.data?.error || "No se pudo completar");
     }
   };
 
@@ -234,40 +251,116 @@ export default function EmployeeView({
       await api.post("/ops/products", newProd);
       setNewProd({
         name: "",
+        itemType: "product",
         category: "suplementos",
         stock: "10",
         price: "",
         pointsAwarded: "10",
+        isRedeemable: false,
+        redeemCostPoints: "0",
       });
-      notificar("Producto agregado al inventario");
+      notificar(
+        newProd.itemType === "service"
+          ? "Servicio cargado al catálogo"
+          : "Producto cargado al stock",
+      );
       onRefresh();
     } catch (err) {
-      notificar(err.response?.data?.error || "Error al guardar producto");
+      notificar(err.response?.data?.error || "No se pudo agregar al catálogo");
+    }
+  };
+
+  const abrirEdicionProducto = (p) => {
+    setEditingProdId(p._id);
+    setEditProdForm({
+      name: p.name,
+      itemType: p.itemType || "product",
+      category: p.category || "suplementos",
+      stock: String(p.stock ?? 0),
+      price: String(p.price),
+      pointsAwarded: String(p.pointsAwarded || 0),
+      isRedeemable: Boolean(p.isRedeemable),
+      redeemCostPoints: String(p.redeemCostPoints || 0),
+    });
+  };
+
+  const handleGuardarEdicionProducto = async (prodId) => {
+    try {
+      await api.put(`/ops/products/${prodId}`, editProdForm);
+      setEditingProdId("");
+      notificar("Ítem actualizado");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "Error al actualizar ítem");
+    }
+  };
+
+  const handleEliminarProducto = async (id) => {
+    try {
+      await api.delete(`/ops/products/${id}`);
+      notificar("Ítem eliminado");
+      onRefresh();
+    } catch {
+      notificar("Error al eliminar ítem");
+    }
+  };
+
+  const handleReportarFalla = async (e) => {
+    e.preventDefault();
+    const mId = reportMachineId || machines[0]?._id;
+    if (!mId || !reportIssue.trim()) return;
+    try {
+      await api.put(`/catalog/machines/${mId}/status`, {
+        status: "damaged",
+        issueNote: reportIssue.trim(),
+      });
+      setReportIssue("");
+      notificar("Falla reportada a Mantenimiento");
+      onRefresh();
+    } catch {
+      notificar("Error al reportar falla");
+    }
+  };
+
+  const handleReservarParaSocio = async (e) => {
+    e.preventDefault();
+    const cId = selectedClassId || classes[0]?._id;
+    if (!cId || !clientIdToBook) return;
+    try {
+      await api.post(`/classes/${cId}/book`, {
+        dateStr: selectedDate,
+        clientId: clientIdToBook,
+      });
+      notificar("Socio inscripto en la clase");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo inscribir");
     }
   };
 
   const handleGuardarRutina = async (payload) => {
     try {
       await api.post("/routines", payload);
-      notificar("Rutina asignada al socio");
+      notificar("¡Rutina asignada al socio!");
       onRefresh();
     } catch (err) {
-      notificar(err.response?.data?.error || "Error al guardar rutina");
+      notificar(err.response?.data?.error || "No se pudo guardar la rutina");
     }
   };
 
-  const TABS_RECEPCION = [
+  const TABS = [
     { id: "socios", label: "Socios & Puntos", icon: UserCheck },
     ...(puedeGestionarStock
       ? [{ id: "stock", label: "Stock & Prod.", icon: Package }]
       : []),
-    ...(puedeArmarRutinas
-      ? [{ id: "rutinas", label: "Armar Rutinas", icon: Dumbbell }]
+    ...(puedeCrearRutinas
+      ? [{ id: "rutinas", label: "Rutinas", icon: Dumbbell }]
       : []),
-    { id: "comunidad", label: "Comunidad (24 hs)", icon: Users },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
+    { id: "clases", label: "Clases", icon: Calendar },
+    { id: "fallas", label: "Reportar Falla", icon: Wrench },
+    { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
   ];
-
   return (
     <div className="space-y-6">
       <ConfirmModal
@@ -280,35 +373,57 @@ export default function EmployeeView({
         onCancel={() => setConfirmState(null)}
       />
 
-      <div className="bg-zinc-900/90 border border-sky-400/30 rounded-3xl p-5">
-        <div className="text-xs font-bold uppercase text-sky-400">
-          {user.positionTitle || "Recepción · CG Center Gym"}
+      {/* Cabecera Recepción */}
+      <div className="bg-zinc-900/90 border border-sky-400/30 rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="text-xs font-bold uppercase text-sky-400">
+            {user.positionTitle || "Recepción · CG Center Gym"}
+          </div>
+          <h2 className="text-xl font-black text-white mt-0.5">
+            Hola, {user.name}
+          </h2>
         </div>
-        <h2 className="text-xl font-black text-white mt-0.5">
-          Hola {user.name} · Mostrador y Atención
-        </h2>
-        <p className="text-xs text-zinc-400 mt-1">
-          Buscá socios por DNI o nombre, acreditá bonos o ventas de productos,
-          participá en la Comunidad y conversá con Administración.
-        </p>
+
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          {puedeDarPuntos && (
+            <span className="bg-lime-400/15 border border-lime-400/40 text-lime-300 px-3 py-1.5 rounded-xl font-bold">
+              ✓ Puntos y Ventas
+            </span>
+          )}
+          {puedeRegistrarSocios && (
+            <span className="bg-sky-400/15 border border-sky-400/40 text-sky-300 px-3 py-1.5 rounded-xl font-bold">
+              ✓ Alta Socios
+            </span>
+          )}
+          {puedeGestionarStock && (
+            <span className="bg-amber-400/15 border border-amber-400/40 text-amber-300 px-3 py-1.5 rounded-xl font-bold">
+              ✓ Gestión Stock
+            </span>
+          )}
+          {puedeCrearRutinas && (
+            <span className="bg-purple-400/15 border border-purple-400/40 text-purple-300 px-3 py-1.5 rounded-xl font-bold">
+              ✓ Armar Rutinas
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Navegación por pestañas */}
-      <div className="flex flex-wrap gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
-        {TABS_RECEPCION.map((t) => {
+      {/* Navegación de pestañas */}
+      <div className="flex flex-wrap gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+        {TABS.map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold cursor-pointer ${
+              className={`flex-1 min-w-[110px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
                 tab === t.id
-                  ? "bg-sky-400 text-zinc-950"
+                  ? "bg-lime-400 text-zinc-950"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{t.label}</span>
             </button>
           );
@@ -316,20 +431,19 @@ export default function EmployeeView({
       </div>
 
       {/* =========================================================
-          PESTAÑA 1: SOCIOS, ALTAS Y PUNTOS
+          PESTAÑA 1: SOCIOS, ALTA RÁPIDA Y PUNTOS
          ========================================================= */}
       {tab === "socios" && (
-        <div className="space-y-5">
-          {solicitudesPendientes.length > 0 && (
-            <div className="bg-amber-500/10 border border-amber-400/50 rounded-2xl p-4 space-y-2.5">
-              <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                <UserPlus className="w-4 h-4" /> Solicitudes pendientes (
-                {solicitudesPendientes.length})
+        <div className="space-y-4">
+          {clientesPendientes.length > 0 && (
+            <div className="bg-amber-500/10 border border-amber-400/50 rounded-2xl p-4 space-y-2">
+              <div className="text-xs font-bold text-amber-300">
+                Solicitudes de ingreso pendientes ({clientesPendientes.length})
               </div>
-              {solicitudesPendientes.map((sol) => (
+              {clientesPendientes.map((sol) => (
                 <div
                   key={sol._id}
-                  className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div>
                     <strong className="text-white">{sol.name}</strong> · DNI:{" "}
@@ -338,14 +452,14 @@ export default function EmployeeView({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => handleAprobarSocio(sol)}
+                      onClick={() => handleAprobar(sol)}
                       className="bg-lime-400 text-zinc-950 font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Check className="w-3.5 h-3.5" /> Aprobar Acceso
+                      <Check className="w-3.5 h-3.5" /> Aprobar
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRechazarSocio(sol)}
+                      onClick={() => handleRechazar(sol)}
                       className="p-1.5 text-zinc-400 hover:text-red-400 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -356,13 +470,14 @@ export default function EmployeeView({
             </div>
           )}
 
+          {/* Alta rápida de socio (si tiene permiso) */}
           {puedeRegistrarSocios && (
             <form
-              onSubmit={handleAltaSocio}
+              onSubmit={handleCrearSocioRapido}
               className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-3"
             >
               <div className="font-bold text-white text-sm flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-sky-400" /> Alta Rápida de
+                <UserPlus className="w-4 h-4 text-lime-400" /> Registrar Nuevo
                 Socio (Clave inicial = DNI)
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
@@ -370,51 +485,57 @@ export default function EmployeeView({
                   type="text"
                   required
                   placeholder="Nombre y Apellido *"
-                  value={newClient.name}
+                  value={newClientForm.name}
                   onChange={(e) =>
-                    setNewClient({ ...newClient, name: e.target.value })
+                    setNewClientForm({ ...newClientForm, name: e.target.value })
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 />
                 <input
                   type="text"
                   required
-                  placeholder="DNI (sin puntos) *"
-                  value={newClient.dni}
+                  placeholder="DNI *"
+                  value={newClientForm.dni}
                   onChange={(e) =>
-                    setNewClient({ ...newClient, dni: e.target.value })
+                    setNewClientForm({ ...newClientForm, dni: e.target.value })
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 />
                 <input
                   type="text"
-                  placeholder="Teléfono (opcional)"
-                  value={newClient.phone}
+                  placeholder="Teléfono (opc.)"
+                  value={newClientForm.phone}
                   onChange={(e) =>
-                    setNewClient({ ...newClient, phone: e.target.value })
+                    setNewClientForm({
+                      ...newClientForm,
+                      phone: e.target.value,
+                    })
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 />
                 <input
                   type="email"
-                  placeholder="Correo (opcional)"
-                  value={newClient.email}
+                  placeholder="Correo (opc.)"
+                  value={newClientForm.email}
                   onChange={(e) =>
-                    setNewClient({ ...newClient, email: e.target.value })
+                    setNewClientForm({
+                      ...newClientForm,
+                      email: e.target.value,
+                    })
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 />
                 <select
-                  value={newClient.assignedTrainer}
+                  value={newClientForm.assignedTrainer}
                   onChange={(e) =>
-                    setNewClient({
-                      ...newClient,
+                    setNewClientForm({
+                      ...newClientForm,
                       assignedTrainer: e.target.value,
                     })
                   }
                   className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
                 >
-                  <option value="">Profe de referencia (opc.)</option>
+                  <option value="">Profesor asignado (opc.)</option>
                   {profesores.map((pr) => (
                     <option key={pr._id} value={pr._id}>
                       Prof. {pr.name}
@@ -423,7 +544,7 @@ export default function EmployeeView({
                 </select>
                 <button
                   type="submit"
-                  className="bg-sky-400 hover:bg-sky-300 text-zinc-950 font-black rounded-xl py-2 px-4 cursor-pointer"
+                  className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black rounded-xl py-2 px-4 cursor-pointer"
                 >
                   + Registrar Socio
                 </button>
@@ -434,29 +555,29 @@ export default function EmployeeView({
           {/* Buscador */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4">
             <div className="relative">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="text"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder={`Buscar entre ${sociosAprobados.length} socios por DNI, apellido o nombre...`}
-                className="w-full bg-zinc-950 border border-zinc-800 focus:border-sky-400 rounded-xl pl-10 pr-4 py-2.5 text-xs outline-none"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar socio por DNI, apellido o nombre..."
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
               />
             </div>
           </div>
 
-          {/* Listado */}
+          {/* Listado de socios */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 divide-y divide-zinc-800">
-            {sociosFiltrados.map((s) => {
-              const abierto = managedClientId === s._id;
-              const editando = editingClientId === s._id;
+            {clientesFiltrados.map((c) => {
+              const abierto = selectedClientId === c._id;
+              const editando = editingClientId === c._id;
 
               return (
-                <div key={s._id} className="py-3 space-y-3 text-xs">
+                <div key={c._id} className="py-3 space-y-3">
                   {editando ? (
-                    <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl p-3.5 space-y-2.5">
-                      <div className="font-bold text-sky-400">
-                        Editando ficha de {s.name}
+                    <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl p-3 space-y-2 text-xs">
+                      <div className="font-bold text-lime-400">
+                        Editando ficha de {c.name}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                         <input
@@ -468,7 +589,7 @@ export default function EmployeeView({
                               name: e.target.value,
                             })
                           }
-                          placeholder="Nombre completo"
+                          placeholder="Nombre"
                           className="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 outline-none"
                         />
                         <input
@@ -535,112 +656,127 @@ export default function EmployeeView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleGuardarEdicionSocio(s._id)}
-                          className="px-3.5 py-1.5 rounded-xl bg-sky-400 text-zinc-950 font-bold cursor-pointer"
+                          onClick={() => handleGuardarEdicionSocio(c._id)}
+                          className="px-3.5 py-1.5 rounded-xl bg-lime-400 text-zinc-950 font-bold cursor-pointer"
                         >
-                          Guardar Cambios
+                          Guardar
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="space-y-0.5">
-                        <div className="font-bold text-white text-sm flex flex-wrap items-center gap-2">
-                          <span>{s.name}</span>
-                          <span className="text-[11px] bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2 py-0.5 rounded-full font-black">
-                            Anual: {s.points?.annual ?? 0} pts
+                        <div className="font-bold text-white flex flex-wrap items-center gap-2">
+                          <span>{c.name}</span>
+                          <span className="text-[11px] text-lime-400 font-black">
+                            Anual: {c.points?.annual ?? 0} pts
                           </span>
-                          <span className="text-[11px] bg-sky-500/15 text-sky-300 border border-sky-400/30 px-2 py-0.5 rounded-full font-bold">
-                            Canjeables: {s.points?.redeemable ?? 0} pts
+                          <span className="text-[11px] text-sky-300 font-bold">
+                            · Canje: {c.points?.redeemable ?? 0} pts
                           </span>
-                          {s.assignedTrainer?.name && (
-                            <span className="text-[11px] bg-purple-500/15 text-purple-300 border border-purple-400/30 px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1">
+                          {c.assignedTrainer?.name && (
+                            <span className="text-[11px] text-purple-300 inline-flex items-center gap-1">
                               <Dumbbell className="w-3 h-3" /> Prof.{" "}
-                              {s.assignedTrainer.name}
+                              {c.assignedTrainer.name}
                             </span>
                           )}
                         </div>
-                        <div className="text-zinc-400 flex flex-wrap items-center gap-x-3">
-                          <span>
-                            DNI: <strong>{s.dni || "S/D"}</strong>
-                          </span>
-                          {s.phone && (
+                        <div className="text-zinc-400 flex flex-wrap items-center gap-3">
+                          <span>DNI: {c.dni || "S/D"}</span>
+                          {c.phone && (
                             <span className="inline-flex items-center gap-1">
-                              <Phone className="w-3 h-3" /> {s.phone}
+                              <Phone className="w-3 h-3" /> {c.phone}
                             </span>
                           )}
-                          {s.email && (
+                          {c.email && (
                             <span className="inline-flex items-center gap-1">
-                              <Mail className="w-3 h-3" /> {s.email}
+                              <Mail className="w-3 h-3" /> {c.email}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {puedeDarPuntos && (
                           <button
                             type="button"
                             onClick={() => {
-                              setManagedClientId(abierto ? "" : s._id);
-                              setQtyProducto(1);
-                              if (!selectedProductId && products[0]) {
-                                setSelectedProductId(products[0]._id);
+                              setSelectedClientId(abierto ? "" : c._id);
+                              setProdQty(1);
+                              if (!selectedProdId && products[0]) {
+                                setSelectedProdId(products[0]._id);
                               }
                             }}
-                            className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                            className="bg-lime-400 text-zinc-950 font-black px-3 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             {abierto ? "Cerrar" : "+ Puntos / Venta"}
                           </button>
                         )}
 
-                        {puedeRegistrarSocios && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => abrirEdicionSocio(s)}
-                              className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" /> Editar
-                            </button>
+                        <button
+                          type="button"
+                          onClick={() => abrirEdicionSocio(c)}
+                          className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar
+                        </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleResetDni(s)}
-                              className="bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" /> Clave = DNI
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.post(
+                                `/ops/clients/${c._id}/reset-password-dni`,
+                              );
+                              notificar("Clave restablecida al DNI");
+                            } catch {
+                              notificar("Error al restablecer clave");
+                            }
+                          }}
+                          className="bg-zinc-950 border border-zinc-800 text-zinc-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" /> Clave = DNI
+                        </button>
                       </div>
                     </div>
                   )}
 
                   {abierto && puedeDarPuntos && (
-                    <div className="bg-zinc-950 border border-sky-400/40 rounded-2xl p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="bg-zinc-950 border border-lime-400/40 rounded-2xl p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
                       <div className="space-y-2">
-                        <div className="font-bold text-white flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-sky-400" />{" "}
-                          Acreditar Bonos a {s.name}:
+                        <div className="font-bold text-white">
+                          Bonos Rápidos para {c.name}:
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            onClick={() => handlePromoSocio(s, "ig_story")}
-                            className="bg-zinc-900 hover:bg-zinc-800 border border-pink-500/40 text-pink-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                            onClick={() =>
+                              handlePromoSocio(c, "on_time_renewal")
+                            }
+                            className="bg-zinc-900 border border-lime-400/40 text-lime-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <Camera className="w-3.5 h-3.5" /> Historia IG (+
-                            {igPoints} pts)
+                            <UserCheck className="w-3.5 h-3.5" /> Cuota al Día
+                            (+
+                            {siteConfig?.pointsConfig?.onTimeRenewal ??
+                              100}{" "}
+                            pts)
                           </button>
                           <button
                             type="button"
-                            onClick={() => handlePromoSocio(s, "google_review")}
-                            className="bg-zinc-900 hover:bg-zinc-800 border border-amber-400/40 text-amber-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                            onClick={() => handlePromoSocio(c, "ig_story")}
+                            className="bg-zinc-900 border border-pink-500/40 text-pink-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" /> Historia IG (+
+                            {siteConfig?.pointsConfig?.igStory ?? 10} pts)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePromoSocio(c, "google_review")}
+                            className="bg-zinc-900 border border-amber-400/40 text-amber-300 font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <Star className="w-3.5 h-3.5" /> Reseña Google (+
-                            {googlePoints} pts)
+                            {siteConfig?.pointsConfig?.googleReview ?? 50} pts)
                           </button>
                         </div>
                       </div>
@@ -652,38 +788,44 @@ export default function EmployeeView({
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <select
-                            value={selectedProductId || products[0]?._id || ""}
-                            onChange={(e) =>
-                              setSelectedProductId(e.target.value)
-                            }
-                            className="flex-1 min-w-[160px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 outline-none"
+                            value={selectedProdId || products[0]?._id || ""}
+                            onChange={(e) => setSelectedProdId(e.target.value)}
+                            className="flex-1 min-w-[150px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs outline-none"
                           >
-                            {products.map((p) => (
-                              <option key={p._id} value={p._id}>
-                                {p.name} (Stock: {p.stock ?? 0} · $
-                                {p.price.toLocaleString("es-AR")} · +
-                                {p.pointsAwarded} pts)
-                              </option>
-                            ))}
+                            {products.map((p) => {
+                              const esServ =
+                                p.itemType === "service" ||
+                                p.category === "servicios";
+                              return (
+                                <option key={p._id} value={p._id}>
+                                  {esServ ? "[Servicio] " : ""}
+                                  {p.name} (
+                                  {esServ
+                                    ? `$${p.price.toLocaleString("es-AR")}`
+                                    : `Stock: ${p.stock ?? 0} · +${p.pointsAwarded} pts`}
+                                  )
+                                </option>
+                              );
+                            })}
                           </select>
                           <input
                             type="number"
                             min="1"
                             max="50"
-                            value={qtyProducto}
-                            onChange={(e) => setQtyProducto(e.target.value)}
-                            className="w-16 bg-zinc-900 border border-zinc-800 rounded-xl px-2 py-2 text-center font-bold outline-none"
+                            value={prodQty}
+                            onChange={(e) => setProdQty(e.target.value)}
+                            className="w-14 bg-zinc-900 border border-zinc-800 rounded-xl px-2 py-2 text-center font-bold outline-none"
                           />
                           <button
                             type="button"
-                            onClick={() => handleOperacionProducto(s, "buy")}
+                            onClick={() => handleOperacionProducto(c, "buy")}
                             className="bg-lime-400 text-zinc-950 font-bold px-3 py-2 rounded-xl cursor-pointer"
                           >
                             Venta (+pts)
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleOperacionProducto(s, "redeem")}
+                            onClick={() => handleOperacionProducto(c, "redeem")}
                             className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
                           >
                             Canjear
@@ -700,118 +842,451 @@ export default function EmployeeView({
       )}
 
       {/* =========================================================
-          PESTAÑA 2: STOCK (CON ETIQUETAS CLARAS)
+          PESTAÑA 2: CARGAR Y EDITAR PRODUCTOS Y SERVICIOS (PERMISO STOCK)
          ========================================================= */}
       {tab === "stock" && puedeGestionarStock && (
         <div className="space-y-5">
           <form
             onSubmit={handleAgregarProducto}
-            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3"
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
           >
-            <h3 className="font-bold text-white text-sm">
-              Cargar Producto al Stock
+            <h3 className="font-bold text-white text-base">
+              Cargar Producto o Servicio al Catálogo
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs items-end">
-              <div>
-                <label className="block text-zinc-400 mb-1">
-                  Nombre del producto *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Agua mineral"
-                  value={newProd.name}
-                  onChange={(e) =>
-                    setNewProd({ ...newProd, name: e.target.value })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
-                />
-              </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
               <div>
-                <label className="block text-zinc-400 mb-1">Categoría</label>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Tipo de ítem
+                </label>
                 <select
-                  value={newProd.category}
-                  onChange={(e) =>
-                    setNewProd({ ...newProd, category: e.target.value })
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+                  value={newProd.itemType}
+                  onChange={(e) => {
+                    const tipo = e.target.value;
+                    setNewProd({
+                      ...newProd,
+                      itemType: tipo,
+                      category:
+                        tipo === "service" ? "servicios" : "suplementos",
+                    });
+                  }}
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
                 >
-                  {CATEGORIAS_PROD.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
+                  <option value="product">Producto (con stock)</option>
+                  <option value="service">
+                    Servicio (Nutrición, Masajes...)
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-zinc-400 mb-1">
-                  Stock inicial (u.) *
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Nombre *
                 </label>
                 <input
-                  type="number"
-                  min="0"
+                  type="text"
                   required
-                  value={newProd.stock}
-                  onChange={(e) =>
-                    setNewProd({ ...newProd, stock: e.target.value })
+                  placeholder={
+                    newProd.itemType === "service"
+                      ? "Ej: Consulta Nutricional"
+                      : "Ej: Agua Mineral 500ml"
                   }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+                  value={newProd.name}
+                  onChange={(e) =>
+                    setNewProd({ ...newProd, name: e.target.value })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
                 />
               </div>
 
+              {newProd.itemType === "product" && (
+                <>
+                  <div>
+                    <label className="block text-zinc-400 mb-1 font-semibold">
+                      Categoría
+                    </label>
+                    <select
+                      value={newProd.category}
+                      onChange={(e) =>
+                        setNewProd({ ...newProd, category: e.target.value })
+                      }
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                    >
+                      {CATEGORIAS_PROD.filter((c) => c.id !== "servicios").map(
+                        (cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-400 mb-1 font-semibold">
+                      Stock inicial (u.) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      placeholder="10"
+                      value={newProd.stock}
+                      onChange={(e) =>
+                        setNewProd({ ...newProd, stock: e.target.value })
+                      }
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                    />
+                  </div>
+                </>
+              )}
+
               <div>
-                <label className="block text-zinc-400 mb-1">Precio ($) *</label>
+                <label className="block text-zinc-400 mb-1 font-semibold">
+                  Precio ($) *
+                </label>
                 <input
                   type="number"
                   required
-                  placeholder="Ej: 1500"
+                  min="0"
+                  placeholder="Ej: 2000"
                   value={newProd.price}
                   onChange={(e) =>
                     setNewProd({ ...newProd, price: e.target.value })
                   }
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 outline-none"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
                 />
               </div>
 
-              <button
-                type="submit"
-                className="bg-sky-400 text-zinc-950 font-black rounded-xl py-2.5 px-4 cursor-pointer"
-              >
-                + Guardar Stock
-              </button>
+              {newProd.itemType === "product" && (
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">
+                    Puntos que suma
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="10"
+                    value={newProd.pointsAwarded}
+                    onChange={(e) =>
+                      setNewProd({ ...newProd, pointsAwarded: e.target.value })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                  />
+                </div>
+              )}
             </div>
+
+            {newProd.itemType === "product" && (
+              <div className="flex flex-wrap items-end gap-3 text-xs">
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">
+                    ¿Se canjea por puntos?
+                  </label>
+                  <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newProd.isRedeemable}
+                      onChange={(e) =>
+                        setNewProd({
+                          ...newProd,
+                          isRedeemable: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      Canjeable ({newProd.isRedeemable ? "Sí" : "No"})
+                    </span>
+                  </label>
+                </div>
+
+                {newProd.isRedeemable && (
+                  <div>
+                    <label className="block text-zinc-400 mb-1 font-semibold">
+                      Puntos para canje
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="Ej: 150"
+                      value={newProd.redeemCostPoints}
+                      onChange={(e) =>
+                        setNewProd({
+                          ...newProd,
+                          redeemCostPoints: e.target.value,
+                        })
+                      }
+                      className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Guardar en Catálogo
+            </button>
           </form>
 
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            {products.map((p) => (
-              <div
-                key={p._id}
-                className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-bold text-white">{p.name}</div>
-                  <div className="text-lime-400">
-                    ${p.price.toLocaleString("es-AR")} · +{p.pointsAwarded} pts
+          {/* Listado editable de Productos y Servicios */}
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white text-sm">
+              Catálogo Actual ({products.length} ítems editables)
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {products.map((p) => {
+                const editando = editingProdId === p._id;
+                const esServicio =
+                  p.itemType === "service" || p.category === "servicios";
+                const stockActual = p.stock ?? 0;
+
+                return (
+                  <div
+                    key={p._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs space-y-2"
+                  >
+                    {editando ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-0.5">
+                              Tipo
+                            </label>
+                            <select
+                              value={editProdForm.itemType}
+                              onChange={(e) => {
+                                const tipo = e.target.value;
+                                setEditProdForm({
+                                  ...editProdForm,
+                                  itemType: tipo,
+                                  category:
+                                    tipo === "service"
+                                      ? "servicios"
+                                      : editProdForm.category === "servicios"
+                                        ? "suplementos"
+                                        : editProdForm.category,
+                                });
+                              }}
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            >
+                              <option value="product">Producto</option>
+                              <option value="service">Servicio</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-0.5">
+                              Nombre
+                            </label>
+                            <input
+                              type="text"
+                              value={editProdForm.name}
+                              onChange={(e) =>
+                                setEditProdForm({
+                                  ...editProdForm,
+                                  name: e.target.value,
+                                })
+                              }
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-0.5">
+                              Precio ($)
+                            </label>
+                            <input
+                              type="number"
+                              value={editProdForm.price}
+                              onChange={(e) =>
+                                setEditProdForm({
+                                  ...editProdForm,
+                                  price: e.target.value,
+                                })
+                              }
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            />
+                          </div>
+
+                          {editProdForm.itemType === "product" && (
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Stock Disponible (u.)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={editProdForm.stock}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    stock: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-sky-400/50 rounded-lg px-2.5 py-1.5 font-bold text-sky-400 outline-none"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {editProdForm.itemType === "product" && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Puntos que suma{" "}
+                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                              </label>
+                              <input
+                                type="number"
+                                disabled={hayDesafioActivo}
+                                value={editProdForm.pointsAwarded}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    pointsAwarded: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-zinc-400 mb-0.5">
+                                Puntos para canje{" "}
+                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                              </label>
+                              <input
+                                type="number"
+                                disabled={hayDesafioActivo}
+                                value={editProdForm.redeemCostPoints}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    redeemCostPoints: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1">
+                          {editProdForm.itemType === "product" ? (
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editProdForm.isRedeemable}
+                                onChange={(e) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    isRedeemable: e.target.checked,
+                                  })
+                                }
+                              />
+                              <span>Canjeable por puntos</span>
+                            </label>
+                          ) : (
+                            <span className="text-[11px] text-sky-400">
+                              Servicio del gimnasio
+                            </span>
+                          )}
+
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingProdId("")}
+                              className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleGuardarEdicionProducto(p._id)
+                              }
+                              className="px-3 py-1 rounded-lg bg-lime-400 text-zinc-950 font-bold cursor-pointer"
+                            >
+                              Guardar
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-white flex items-center gap-2">
+                            <span>{p.name}</span>
+                            {esServicio ? (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-500/20 text-sky-300">
+                                SERVICIO
+                              </span>
+                            ) : (
+                              <span
+                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                  stockActual === 0
+                                    ? "bg-red-500/20 text-red-300"
+                                    : stockActual <= 5
+                                      ? "bg-amber-500/20 text-amber-300"
+                                      : "bg-emerald-500/20 text-emerald-300"
+                                }`}
+                              >
+                                Stock: {stockActual} u.
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-lime-400">
+                            ${p.price.toLocaleString("es-AR")}
+                            {!esServicio && (
+                              <>
+                                {" "}
+                                · Suma {p.pointsAwarded} pts
+                                {p.isRedeemable
+                                  ? ` · Canje: ${p.redeemCostPoints} pts`
+                                  : ""}
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => abrirEdicionProducto(p)}
+                            className="p-1.5 rounded-lg text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                            title="Editar"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarProducto(p._id)}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                            title="Eliminar"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 font-bold text-zinc-200">
-                  Stock: {p.stock ?? 0}
-                </span>
-              </div>
-            ))}
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
       {/* =========================================================
-          PESTAÑA 3: RUTINAS (SOLO SI TIENE PERMISO HABILITADO)
+          PESTAÑA OPCIONAL: ARMAR RUTINAS (SI TIENE PERMISO)
          ========================================================= */}
-      {tab === "rutinas" && puedeArmarRutinas && (
+      {tab === "rutinas" && puedeCrearRutinas && (
         <MachineRoutineBuilder
           machines={machines}
-          students={sociosAprobados}
+          students={clientesAprobados}
           isClientSelf={false}
           onSaveRoutine={handleGuardarRutina}
           onPreviewImage={onPreviewImage}
@@ -819,7 +1294,119 @@ export default function EmployeeView({
       )}
 
       {/* =========================================================
-          PESTAÑA 4: COMUNIDAD (24 HS) — SIEMPRE DISPONIBLE PARA EMPLEADOS
+          PESTAÑA 3: CHAT INTERNO 1 A 1
+         ========================================================= */}
+      {tab === "chat" && (
+        <StaffChatPanel
+          user={user}
+          staffList={staffUsers}
+          messages={staffChatMessages}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+        />
+      )}
+
+      {/* =========================================================
+          PESTAÑA 4: RESERVAS DE CLASES EN MOSTRADOR
+         ========================================================= */}
+      {tab === "clases" && (
+        <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-base">
+            Anotar Socio en Clase Grupal
+          </h3>
+          <form
+            onSubmit={handleReservarParaSocio}
+            className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs"
+          >
+            <select
+              value={selectedClassId || classes[0]?._id || ""}
+              onChange={(e) => setSelectedClassId(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            >
+              {classes.map((cls) => (
+                <option key={cls._id} value={cls._id}>
+                  {cls.dayOfWeek} {cls.startTime} hs · {cls.title}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            />
+
+            <select
+              required
+              value={clientIdToBook}
+              onChange={(e) => setClientIdToBook(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            >
+              <option value="">Seleccionar socio...</option>
+              {clientesAprobados.map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.name} (DNI: {c.dni || "S/D"})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="submit"
+              className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-black rounded-xl py-2.5 px-4 cursor-pointer"
+            >
+              Inscribir Socio
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 5: REPORTAR FALLA DE MÁQUINA
+         ========================================================= */}
+      {tab === "fallas" && (
+        <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-base">
+            Avisar Falla o Desperfecto a Mantenimiento
+          </h3>
+          <form
+            onSubmit={handleReportarFalla}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
+          >
+            <select
+              value={reportMachineId || machines[0]?._id || ""}
+              onChange={(e) => setReportMachineId(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            >
+              {machines.map((m) => (
+                <option key={m._id} value={m._id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              required
+              placeholder="Describí el problema (ej: cable gastado, tapizado...)"
+              value={reportIssue}
+              onChange={(e) => setReportIssue(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 outline-none"
+            />
+
+            <button
+              type="submit"
+              className="bg-amber-400 hover:bg-amber-300 text-zinc-950 font-black rounded-xl py-2.5 px-4 cursor-pointer"
+            >
+              Enviar Reporte
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* =========================================================
+          PESTAÑA 6: COMUNIDAD CG CENTER
          ========================================================= */}
       {tab === "comunidad" && (
         <CommunityFeedPanel
@@ -828,20 +1415,6 @@ export default function EmployeeView({
           communityAds={siteConfig?.communityAds || []}
           pointsForPost={siteConfig?.pointsConfig?.communityPost ?? 20}
           annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
-          onRefresh={onRefresh}
-          onPreviewImage={onPreviewImage}
-          notificar={notificar}
-        />
-      )}
-
-      {/* =========================================================
-          PESTAÑA 5: CHAT PRIVADO CON CG CENTER GYM
-         ========================================================= */}
-      {tab === "chat" && (
-        <StaffChatPanel
-          user={user}
-          staffList={staffUsers}
-          messages={staffChatMessages}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}
           notificar={notificar}
