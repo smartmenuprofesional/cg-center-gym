@@ -4,6 +4,7 @@ import {
   MessageCircle,
   ThumbsUp,
   CheckSquare,
+  KeyRound,
   Square,
   AlertTriangle,
   Send,
@@ -12,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
+import ChangePasswordCard from "../components/ChangePasswordCard";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import api from "../services/api";
 
@@ -77,6 +79,7 @@ export default function MaintenanceView({
     { id: "sala", label: "Cuidado de Sala", icon: Wrench },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
     { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
+    { id: "clave", label: "Mi Clave", icon: KeyRound },
   ];
 
   return (
@@ -127,7 +130,7 @@ export default function MaintenanceView({
         </div>
       )}
 
-      <div className="hidden sm:grid sm:grid-cols-3 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="hidden sm:grid sm:grid-cols-4 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS_MANT.map((t) => {
           const Icon = t.icon;
           return (
@@ -257,7 +260,7 @@ export default function MaintenanceView({
           </div>
         </div>
       )}
-
+      {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
       {tab === "chat" && (
         <StaffChatPanel
           user={user}

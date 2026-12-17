@@ -111,6 +111,7 @@ export default function App() {
   const [routines, setRoutines] = useState([]);
   const [ranking, setRanking] = useState([]);
   const [posts, setPosts] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [staffUsers, setStaffUsers] = useState([]);
   const [products, setProducts] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -148,9 +149,7 @@ export default function App() {
             api.get("/classes").catch(() => ({ data: { classes: [] } })),
             api.get("/routines").catch(() => ({ data: { routines: [] } })),
             api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
-            api
-              .get("/community/ranking")
-              .catch(() => ({ data: { ranking: [] } })),
+            api.get("/ranking").catch(() => ({ data: { ranking: [] } })),
             api.get("/ops/challenges").catch(() => ({ data: {} })),
           ]);
 
@@ -179,14 +178,18 @@ export default function App() {
             "maintenance",
           ].includes(usuarioActual.role)
         ) {
-          const [usrRes, chatRes] = await Promise.all([
+          const [usrRes, chatRes, msgRes] = await Promise.all([
             api.get("/community/users").catch(() => ({ data: { users: [] } })),
             api
               .get("/ops/staff-chat")
               .catch(() => ({ data: { messages: [] } })),
+            api
+              .get("/community/messages")
+              .catch(() => ({ data: { messages: [] } })),
           ]);
           setStaffUsers(usrRes.data.users || []);
           setStaffChatMessages(chatRes.data.messages || []);
+          setMessages(msgRes.data.messages || []);
         }
 
         if (["admin", "superadmin"].includes(usuarioActual.role)) {
@@ -720,6 +723,7 @@ export default function App() {
               routines={routines}
               staffUsers={staffUsers}
               posts={posts}
+              messages={messages}
               staffChatMessages={staffChatMessages}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}

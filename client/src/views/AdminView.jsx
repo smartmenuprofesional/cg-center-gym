@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
+import ChangePasswordCard from "../components/ChangePasswordCard";
 import ConfirmModal from "../components/ConfirmModal";
 import api from "../services/api";
 
@@ -1255,6 +1256,7 @@ export default function AdminView({
     { id: "socios", label: "Socios", icon: Users },
     { id: "puntos", label: "Puntos & Stock", icon: Package },
     { id: "personal", label: "Personal", icon: ShieldCheck },
+    { id: "clave", label: "Mi Clave", icon: KeyRound },
     { id: "chat", label: "Chat Interno", icon: MessageCircle },
     { id: "clases", label: "Clases", icon: Calendar },
     { id: "inicio", label: "Editar Inicio", icon: Megaphone },
@@ -1420,7 +1422,7 @@ export default function AdminView({
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -3348,6 +3350,7 @@ export default function AdminView({
           notificar={notificar}
         />
       )}
+      {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
     </div>
   );
 }

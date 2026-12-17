@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
+import ChangePasswordCard from "../components/ChangePasswordCard";
 import ConfirmModal from "../components/ConfirmModal";
 import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import api from "../services/api";
@@ -357,6 +358,7 @@ export default function EmployeeView({
       ? [{ id: "rutinas", label: "Rutinas", icon: Dumbbell }]
       : []),
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
+    { id: "clave", label: "Mi Clave", icon: KeyRound },
     { id: "clases", label: "Clases", icon: Calendar },
     { id: "fallas", label: "Reportar Falla", icon: Wrench },
     { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
@@ -1420,6 +1422,7 @@ export default function EmployeeView({
           notificar={notificar}
         />
       )}
+      {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
     </div>
   );
 }

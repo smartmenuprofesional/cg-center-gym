@@ -7,6 +7,7 @@ import {
   MessageSquare,
   Trash2,
   Eye,
+  KeyRound,
   Send,
   ChevronLeft,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
+import ChangePasswordCard from "../components/ChangePasswordCard";
 import StaffChatPanel from "../components/StaffChatPanel";
 import ConfirmModal from "../components/ConfirmModal";
 import api from "../services/api";
@@ -182,6 +184,7 @@ export default function TrainerView({
       icon: Dumbbell,
     },
     { id: "clases", label: "Calendario de Clases", icon: Calendar },
+    { id: "clave", label: "Mi Clave", icon: KeyRound },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
     { id: "comunidad", label: "Comunidad (24 hs)", icon: Users },
     {
@@ -252,7 +255,7 @@ export default function TrainerView({
         </div>
       )}
 
-      <div className="hidden md:grid md:grid-cols-5 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="hidden md:grid md:grid-cols-6 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS_PROFE.map((t) => {
           const Icon = t.icon;
           return (
@@ -633,6 +636,7 @@ export default function TrainerView({
           )}
         </div>
       )}
+      {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
     </div>
   );
 }
