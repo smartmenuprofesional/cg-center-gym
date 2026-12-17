@@ -5,6 +5,7 @@ import {
   UserPlus,
   Package,
   ShieldCheck,
+  Download,
   MessageCircle,
   Calendar,
   Megaphone,
@@ -236,10 +237,40 @@ export default function AdminView({
 
   const [plansList, setPlansList] = useState([]);
   const [savingPlans, setSavingPlans] = useState(false);
-
+  const [socialForm, setSocialForm] = useState({
+    instagramUrl: siteConfig?.instagramUrl || "",
+    whatsappNumber: siteConfig?.whatsappNumber || "",
+  });
+  const [savingSocial, setSavingSocial] = useState(false);
   const [galleryFile, setGalleryFile] = useState(null);
   const [galleryCaption, setGalleryCaption] = useState("");
   const [uploadingGallery, setUploadingGallery] = useState(false);
+
+  useEffect(() => {
+    if (siteConfig) {
+      setSocialForm({
+        instagramUrl: siteConfig.instagramUrl || "",
+        whatsappNumber: siteConfig.whatsappNumber || "",
+      });
+    }
+  }, [siteConfig]);
+
+  const handleGuardarRedes = async (e) => {
+    e.preventDefault();
+    setSavingSocial(true);
+    try {
+      await api.put("/catalog/public", {
+        instagramUrl: socialForm.instagramUrl.trim(),
+        whatsappNumber: socialForm.whatsappNumber.trim(),
+      });
+      notificar("Redes sociales actualizadas");
+      onRefresh();
+    } catch {
+      notificar("No se pudieron guardar las redes");
+    } finally {
+      setSavingSocial(false);
+    }
+  };
 
   useEffect(() => {
     if (Array.isArray(siteConfig?.plans)) {
@@ -416,6 +447,29 @@ export default function AdminView({
         }
       },
     });
+  };
+
+  const handleExportarExcelSocios = async () => {
+    try {
+      const response = await api.get("/ops/clients/export-excel", {
+        responseType: "blob",
+      });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement("a");
+      link.href = url;
+      const fecha = new Date().toISOString().slice(0, 10);
+      link.setAttribute(
+        "download",
+        `Respaldo_Socios_CG_Center_Gym_${fecha}.xlsx`,
+      );
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      notificar("Excel de socios descargado");
+    } catch {
+      notificar("No se pudo descargar el Excel de socios");
+    }
   };
 
   const handlePromoSocio = async (cliente, promoType) => {
@@ -1390,8 +1444,18 @@ export default function AdminView({
       {/* =========================================================
           PESTAÑA 1: SOCIOS
          ========================================================= */}
+
       {tab === "socios" && (
         <div className="space-y-4">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleExportarExcelSocios}
+              className="bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Descargar Excel de Socios
+            </button>
+          </div>
           {clientesPendientes.length > 0 && (
             <div className="bg-amber-500/10 border border-amber-400/50 rounded-2xl p-4 space-y-2">
               <div className="text-xs font-bold text-amber-300">
@@ -2805,6 +2869,65 @@ export default function AdminView({
             >
               <Save className="w-4 h-4" />
               {savingPlans ? "Guardando..." : "Guardar Planes y Precios"}
+            </button>
+          </form>
+
+          <form
+            onSubmit={handleGuardarRedes}
+            className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4"
+          >
+            <div>
+              <h3 className="font-bold text-white text-base">
+                Redes Sociales y Contacto Rápido (Barra Superior)
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Si borrás el link de Instagram o el número de WhatsApp y
+                guardás, ese ícono desaparece automáticamente del Inicio.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Link de Instagram
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: https://www.instagram.com/cgcentergym/"
+                  value={socialForm.instagramUrl}
+                  onChange={(e) =>
+                    setSocialForm({
+                      ...socialForm,
+                      instagramUrl: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1">
+                  Número de WhatsApp (solo números)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 3816910675"
+                  value={socialForm.whatsappNumber}
+                  onChange={(e) =>
+                    setSocialForm({
+                      ...socialForm,
+                      whatsappNumber: e.target.value,
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-white outline-none"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingSocial}
+              className="bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-zinc-950 font-black text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {savingSocial ? "Guardando..." : "Guardar Redes"}
             </button>
           </form>
 

@@ -9,6 +9,8 @@ import {
   Flame,
   ChevronLeft,
   ChevronRight,
+  Instagram,
+  MessageCircle,
 } from "lucide-react";
 import InstallAppButton from "./InstallAppButton";
 
@@ -100,6 +102,14 @@ export default function PublicLanding({
   const weekdays = config?.hoursWeekdays || "06:00 a 00:00 hs";
   const saturday = config?.hoursSaturday || "09:00 a 21:00 hs";
   const logoUrl = config?.logoUrl || "/logo-cg.png";
+  const instagramUrl = String(config?.instagramUrl || "").trim();
+  const whatsappLimpio = String(config?.whatsappNumber || "").replace(
+    /\D/g,
+    "",
+  );
+  const whatsappHref = whatsappLimpio
+    ? `https://wa.me/${whatsappLimpio.startsWith("54") ? whatsappLimpio : `549${whatsappLimpio}`}`
+    : "";
 
   const gallery =
     Array.isArray(config?.heroGallery) && config.heroGallery.length > 0
@@ -186,6 +196,28 @@ export default function PublicLanding({
           </div>
 
           <div className="flex items-center gap-2">
+            {instagramUrl && (
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Instagram CG Center Gym"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-pink-400 transition"
+              >
+                <Instagram className="w-4 h-4" />
+              </a>
+            )}
+            {whatsappHref && (
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="WhatsApp CG Center Gym"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-emerald-400 transition"
+              >
+                <MessageCircle className="w-4 h-4" />
+              </a>
+            )}
             <InstallAppButton logoUrl={logoUrl} />
             <button
               type="button"

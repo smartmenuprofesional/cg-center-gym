@@ -620,9 +620,12 @@ export default function CommunityFeedPanel({
               ? p.claps.map((id) => String(id?._id || id))
               : [];
             const yaApoye = clapsIds.includes(String(user?._id));
+            const esRecepcion = user?.role === "employee";
+            const autorEsAdmin = ["admin", "superadmin"].includes(autor.role);
             const puedeBorrar =
-              esAdmin || String(autor._id || p.author) === String(user?._id);
-
+              esAdmin ||
+              String(autor._id || p.author) === String(user?._id) ||
+              (esRecepcion && !autorEsAdmin);
             return (
               <div
                 key={p._id}

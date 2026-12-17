@@ -159,15 +159,23 @@ router.put("/posts/:id/clap", protect, async (req, res) => {
 
 router.delete("/posts/:id", protect, async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
+    const post = await Post.findById(req.params.id).populate("author", "role");
     if (!post) {
       return res.status(404).json({ error: "Publicación no encontrada." });
     }
 
     const esAdmin = ["admin", "superadmin"].includes(req.user.role);
-    const esAutor = String(post.author) === String(req.user._id);
-    if (!esAdmin && !esAutor) {
-      return res.status(403).json({ error: "Sin permiso para eliminar." });
+    const esRecepcion = req.user.role === "employee";
+    const autorId = String(post.author?._id || post.author);
+    const autorRol = post.author?.role;
+    const esAutor = autorId === String(req.user._id);
+    const esPostDeAdmin = ["admin", "superadmin"].includes(autorRol);
+
+    if (!esAdmin && !esAutor && !(esRecepcion && !esPostDeAdmin)) {
+      return res.status(403).json({
+        error:
+          "Sin permiso para eliminar esta publicación (no podés borrar publicaciones de Administración).",
+      });
     }
 
     await Post.findByIdAndDelete(post._id);

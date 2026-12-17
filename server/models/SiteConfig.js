@@ -8,6 +8,11 @@ const siteConfigSchema = new mongoose.Schema(
       type: String,
       default: "Av. Roca 523 · San Miguel de Tucumán",
     },
+    instagramUrl: {
+      type: String,
+      default: "https://www.instagram.com/cgcentergym/",
+    },
+    whatsappNumber: { type: String, default: "3816910675" },
     hoursWeekdays: { type: String, default: "06:00 a 00:00 hs" },
     hoursSaturday: { type: String, default: "09:00 a 21:00 hs" },
     themeColor: { type: String, default: "lime" },
