@@ -18,7 +18,15 @@ const app = express();
 connectDB();
 
 // Middlewares
-app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
+app.use(
+  cors({
+    origin: [
+      "https://cgcentergym.com.ar",
+      "https://www.cgcentergym.com.ar",
+      "https://cg-center-gym.smartmenuprofesional-8af.workers.dev",
+    ],
+  }),
+);
 app.use(express.json());
 
 // Rutas principales de la API
