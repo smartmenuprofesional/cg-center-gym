@@ -76,8 +76,14 @@ export default function SuperAdminView({
     }
   }, [siteConfig, staffUsers]);
 
-  const backups = auditData?.rankingBackups || siteConfig?.rankingBackups || [];
-  const backupsOrdenados = [...backups].reverse();
+  const backups =
+    Array.isArray(auditData?.rankingBackups) &&
+    auditData.rankingBackups.length > 0
+      ? auditData.rankingBackups
+      : siteConfig?.rankingBackups || [];
+  const backupsOrdenados = [...backups].sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
+  );
 
   const handleRestaurarBackup = async (backup) => {
     setConfirmRestore(null);

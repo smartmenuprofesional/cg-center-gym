@@ -30,7 +30,8 @@ router.get("/ranking", protect, async (req, res) => {
       })
         .select("name avatar points")
         .sort({ "points.annual": -1, "points.total": -1, name: 1 })
-        .limit(50),
+        .limit(50)
+        .lean(),
     ]);
 
     res.json({
@@ -56,7 +57,8 @@ router.get("/posts", protect, async (req, res) => {
     })
       .populate("author", "name role positionTitle avatar")
       .sort({ createdAt: -1 })
-      .limit(60);
+      .limit(60)
+      .lean();
 
     res.json({ ok: true, posts });
   } catch (error) {
@@ -299,7 +301,8 @@ router.get(
           select: "name positionTitle",
           strictPopulate: false,
         })
-        .sort({ role: 1, name: 1 });
+        .sort({ role: 1, name: 1 })
+        .lean();
       res.json({ ok: true, users });
     } catch (error) {
       res.status(500).json({ error: "Error al listar usuarios." });

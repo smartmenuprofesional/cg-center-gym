@@ -79,6 +79,12 @@ const NOTICE_STYLES = {
   red: "bg-red-500/15 border-red-500/40 text-red-300",
 };
 
+const EMPTY_AUDIT = {
+  allChats: [],
+  allPosts: [],
+  rankingBackups: [],
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [vista, setVista] = useState("public");
@@ -118,6 +124,7 @@ export default function App() {
   const [staffChatMessages, setStaffChatMessages] = useState([]);
   const [challengesData, setChallengesData] = useState({});
   const [feedbackList, setFeedbackList] = useState([]);
+  const [auditData, setAuditData] = useState(EMPTY_AUDIT);
 
   const notificar = useCallback((msg) => {
     setToast(msg);
@@ -149,6 +156,7 @@ export default function App() {
       ].includes(role);
       const usaClases = role !== "superadmin";
       const usaRutinas = ["client", "trainer", "employee"].includes(role);
+      const usaPosts = role !== "superadmin";
       const usaRanking = role === "client";
       const usaDesafios = ["client", "admin"].includes(role);
       const usaProductos = ["client", "employee", "admin"].includes(role);
@@ -159,8 +167,15 @@ export default function App() {
         "trainer",
         "maintenance",
       ].includes(role);
+      const usaStaffChat = [
+        "admin",
+        "employee",
+        "trainer",
+        "maintenance",
+      ].includes(role);
       const usaMensajes = role === "trainer";
       const usaAdmin = role === "admin";
+      const usaSuperAdmin = role === "superadmin";
 
       try {
         const [
@@ -176,6 +191,7 @@ export default function App() {
           msgRes,
           stockRes,
           fbRes,
+          auditRes,
         ] = await Promise.all([
           usaMaquinas
             ? api
@@ -188,7 +204,9 @@ export default function App() {
           usaRutinas
             ? api.get("/routines").catch(() => ({ data: { routines: [] } }))
             : null,
-          api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
+          usaPosts
+            ? api.get("/community/posts").catch(() => ({ data: { posts: [] } }))
+            : null,
           usaRanking
             ? api
                 .get("/community/ranking")
@@ -203,7 +221,7 @@ export default function App() {
           usaStaff
             ? api.get("/community/users").catch(() => ({ data: { users: [] } }))
             : null,
-          usaStaff
+          usaStaffChat
             ? api
                 .get("/ops/staff-chat")
                 .catch(() => ({ data: { messages: [] } }))
@@ -220,6 +238,9 @@ export default function App() {
             : null,
           usaAdmin
             ? api.get("/ops/feedback").catch(() => ({ data: { feedback: [] } }))
+            : null,
+          usaSuperAdmin
+            ? api.get("/ops/super/audit").catch(() => ({ data: EMPTY_AUDIT }))
             : null,
         ]);
 
@@ -241,6 +262,13 @@ export default function App() {
         if (msgRes) setMessages(msgRes.data.messages || []);
         if (stockRes) setTransactions(stockRes.data.recentTransactions || []);
         if (fbRes) setFeedbackList(fbRes.data.feedback || []);
+        if (auditRes) {
+          setAuditData({
+            allChats: auditRes.data.allChats || [],
+            allPosts: auditRes.data.allPosts || [],
+            rankingBackups: auditRes.data.rankingBackups || [],
+          });
+        }
       } catch {
         // Mantiene estado actual ante errores de red puntuales
       }
@@ -264,6 +292,7 @@ export default function App() {
     } else {
       localStorage.removeItem("cg_token");
       setUser(null);
+      setAuditData(EMPTY_AUDIT);
       setVista("public");
     }
   }, [cargarPortadaPublica, cargarDatosPrivados]);
@@ -302,6 +331,7 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem("cg_token");
     setUser(null);
+    setAuditData(EMPTY_AUDIT);
     setVista("public");
     notificar("Sesión cerrada");
   };
@@ -828,11 +858,9 @@ export default function App() {
 
           {user.role === "superadmin" && (
             <SuperAdminView
-              user={user}
               siteConfig={siteConfig}
               staffUsers={staffUsers}
-              posts={posts}
-              staffChatMessages={staffChatMessages}
+              auditData={auditData}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}
               notificar={notificar}
