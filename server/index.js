@@ -25,6 +25,7 @@ app.use(
       "https://www.cgcentergym.com.ar",
       "https://cg-center-gym.smartmenuprofesional-8af.workers.dev",
     ],
+    maxAge: 86400,
   }),
 );
 app.use(express.json());

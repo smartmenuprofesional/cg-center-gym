@@ -140,68 +140,107 @@ export default function App() {
   const cargarDatosPrivados = useCallback(
     async (usuarioActual, fallbackClases = []) => {
       if (!usuarioActual) return;
+      const role = usuarioActual.role;
+      const usaMaquinas = [
+        "client",
+        "trainer",
+        "employee",
+        "maintenance",
+      ].includes(role);
+      const usaClases = role !== "superadmin";
+      const usaRutinas = ["client", "trainer", "employee"].includes(role);
+      const usaRanking = role === "client";
+      const usaDesafios = ["client", "admin"].includes(role);
+      const usaProductos = ["client", "employee", "admin"].includes(role);
+      const usaStaff = [
+        "admin",
+        "superadmin",
+        "employee",
+        "trainer",
+        "maintenance",
+      ].includes(role);
+      const usaMensajes = role === "trainer";
+      const usaAdmin = role === "admin";
+
       try {
-        const [machRes, clsRes, routRes, postRes, rankRes, chalRes] =
-          await Promise.all([
-            api
-              .get("/catalog/machines")
-              .catch(() => ({ data: { machines: [] } })),
-            api.get("/classes").catch(() => ({ data: { classes: [] } })),
-            api.get("/routines").catch(() => ({ data: { routines: [] } })),
-            api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
-            api.get("/ranking").catch(() => ({ data: { ranking: [] } })),
-            api.get("/ops/challenges").catch(() => ({ data: {} })),
-          ]);
+        const [
+          machRes,
+          clsRes,
+          routRes,
+          postRes,
+          rankRes,
+          chalRes,
+          prodRes,
+          usrRes,
+          chatRes,
+          msgRes,
+          stockRes,
+          fbRes,
+        ] = await Promise.all([
+          usaMaquinas
+            ? api
+                .get("/catalog/machines")
+                .catch(() => ({ data: { machines: [] } }))
+            : null,
+          usaClases
+            ? api.get("/classes").catch(() => ({ data: { classes: [] } }))
+            : null,
+          usaRutinas
+            ? api.get("/routines").catch(() => ({ data: { routines: [] } }))
+            : null,
+          api.get("/community/posts").catch(() => ({ data: { posts: [] } })),
+          usaRanking
+            ? api
+                .get("/community/ranking")
+                .catch(() => ({ data: { ranking: [] } }))
+            : null,
+          usaDesafios
+            ? api.get("/ops/challenges").catch(() => ({ data: {} }))
+            : null,
+          usaProductos
+            ? api.get("/ops/products").catch(() => ({ data: { products: [] } }))
+            : null,
+          usaStaff
+            ? api.get("/community/users").catch(() => ({ data: { users: [] } }))
+            : null,
+          usaStaff
+            ? api
+                .get("/ops/staff-chat")
+                .catch(() => ({ data: { messages: [] } }))
+            : null,
+          usaMensajes
+            ? api
+                .get("/community/messages")
+                .catch(() => ({ data: { messages: [] } }))
+            : null,
+          usaAdmin
+            ? api
+                .get("/ops/stock-summary")
+                .catch(() => ({ data: { recentTransactions: [] } }))
+            : null,
+          usaAdmin
+            ? api.get("/ops/feedback").catch(() => ({ data: { feedback: [] } }))
+            : null,
+        ]);
 
-        setMachines(machRes.data.machines || []);
-        const listaClases =
-          clsRes.data.classes && clsRes.data.classes.length > 0
-            ? clsRes.data.classes
-            : fallbackClases;
-        setClasses(listaClases);
-        setRoutines(routRes.data.routines || []);
-        setPosts(postRes.data.posts || []);
-        setRanking(rankRes.data.ranking || rankRes.data || []);
-        setChallengesData(chalRes.data || {});
-
-        const prodRes = await api
-          .get("/ops/products")
-          .catch(() => ({ data: { products: [] } }));
-        setProducts(prodRes.data.products || []);
-
-        if (
-          [
-            "admin",
-            "superadmin",
-            "employee",
-            "trainer",
-            "maintenance",
-          ].includes(usuarioActual.role)
-        ) {
-          const [usrRes, chatRes, msgRes] = await Promise.all([
-            api.get("/community/users").catch(() => ({ data: { users: [] } })),
-            api
-              .get("/ops/staff-chat")
-              .catch(() => ({ data: { messages: [] } })),
-            api
-              .get("/community/messages")
-              .catch(() => ({ data: { messages: [] } })),
-          ]);
-          setStaffUsers(usrRes.data.users || []);
-          setStaffChatMessages(chatRes.data.messages || []);
-          setMessages(msgRes.data.messages || []);
+        if (machRes) setMachines(machRes.data.machines || []);
+        if (clsRes) {
+          const listaClases =
+            clsRes.data.classes && clsRes.data.classes.length > 0
+              ? clsRes.data.classes
+              : fallbackClases;
+          setClasses(listaClases);
         }
-
-        if (["admin", "superadmin"].includes(usuarioActual.role)) {
-          const [stockRes, fbRes] = await Promise.all([
-            api
-              .get("/ops/stock-summary")
-              .catch(() => ({ data: { recentTransactions: [] } })),
-            api.get("/ops/feedback").catch(() => ({ data: { feedback: [] } })),
-          ]);
-          setTransactions(stockRes.data.recentTransactions || []);
-          setFeedbackList(fbRes.data.feedback || []);
-        }
+        if (routRes) setRoutines(routRes.data.routines || []);
+        if (postRes) setPosts(postRes.data.posts || []);
+        if (rankRes) setRanking(rankRes.data.ranking || rankRes.data || []);
+        if (chalRes) setChallengesData(chalRes.data || {});
+        if (prodRes) setProducts(prodRes.data.products || []);
+        if (usrRes) setStaffUsers(usrRes.data.users || []);
+        if (chatRes) setStaffChatMessages(chatRes.data.messages || []);
+        if (msgRes) setMessages(msgRes.data.messages || []);
+        if (stockRes) setTransactions(stockRes.data.recentTransactions || []);
+        if (fbRes) setFeedbackList(fbRes.data.feedback || []);
       } catch {
         // Mantiene estado actual ante errores de red puntuales
       }
@@ -210,16 +249,19 @@ export default function App() {
   );
 
   const refrescarTodoYUsuario = useCallback(async () => {
-    const clasesPub = await cargarPortadaPublica();
     const token = localStorage.getItem("cg_token");
-    if (!token) return;
-    try {
-      const { data } = await api.get("/auth/me");
-      if (data.user) {
-        setUser(data.user);
-        await cargarDatosPrivados(data.user, clasesPub);
-      }
-    } catch {
+    if (!token) {
+      await cargarPortadaPublica();
+      return;
+    }
+    const [clasesPub, meRes] = await Promise.all([
+      cargarPortadaPublica(),
+      api.get("/auth/me").catch(() => null),
+    ]);
+    if (meRes?.data?.user) {
+      setUser(meRes.data.user);
+      await cargarDatosPrivados(meRes.data.user, clasesPub);
+    } else {
       localStorage.removeItem("cg_token");
       setUser(null);
       setVista("public");
@@ -228,19 +270,22 @@ export default function App() {
 
   useEffect(() => {
     const iniciar = async () => {
-      const clasesPub = await cargarPortadaPublica();
       const token = localStorage.getItem("cg_token");
-      if (token) {
-        try {
-          const { data } = await api.get("/auth/me");
-          if (data.user) {
-            setUser(data.user);
-            setVista("panel");
-            await cargarDatosPrivados(data.user, clasesPub);
-          }
-        } catch {
-          localStorage.removeItem("cg_token");
-        }
+      if (!token) {
+        await cargarPortadaPublica();
+        setCargando(false);
+        return;
+      }
+      const [clasesPub, meRes] = await Promise.all([
+        cargarPortadaPublica(),
+        api.get("/auth/me").catch(() => null),
+      ]);
+      if (meRes?.data?.user) {
+        setUser(meRes.data.user);
+        setVista("panel");
+        await cargarDatosPrivados(meRes.data.user, clasesPub);
+      } else {
+        localStorage.removeItem("cg_token");
       }
       setCargando(false);
     };
