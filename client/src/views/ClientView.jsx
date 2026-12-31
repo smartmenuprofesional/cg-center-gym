@@ -177,6 +177,7 @@ export default function ClientView({
   // Buzón de Quejas y Sugerencias
   const [fbCategory, setFbCategory] = useState("sugerencia");
   const [fbText, setFbText] = useState("");
+  const [fbContact, setFbContact] = useState("");
   const [fbAnon, setFbAnon] = useState(false);
 
   useEffect(() => {
@@ -470,13 +471,17 @@ export default function ClientView({
   const handleEnviarBuzon = async (e) => {
     e.preventDefault();
     if (!fbText.trim()) return;
+    const mensajeFinal = fbContact.trim()
+      ? `${fbText.trim()}\n\n📱 Contacto opcional: ${fbContact.trim()}`
+      : fbText.trim();
     try {
       await api.post("/ops/feedback", {
         category: fbCategory,
-        message: fbText.trim(),
+        message: mensajeFinal,
         isAnonymous: fbAnon,
       });
       setFbText("");
+      setFbContact("");
       notificar("¡Gracias! Tu mensaje llegó a Administración.");
     } catch {
       notificar("Error al enviar al buzón");
@@ -1681,6 +1686,13 @@ export default function ClientView({
               placeholder="Contanos qué podemos mejorar..."
               value={fbText}
               onChange={(e) => setFbText(e.target.value)}
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+            />
+            <input
+              type="text"
+              placeholder="Número de contacto / WhatsApp (opcional, por si querés que te respondamos)"
+              value={fbContact}
+              onChange={(e) => setFbContact(e.target.value)}
               className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none"
             />
             <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">

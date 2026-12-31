@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   UserCheck,
   MessageCircle,
@@ -21,6 +21,8 @@ import {
   Phone,
   Mail,
   Dumbbell,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
@@ -63,7 +65,44 @@ export default function EmployeeView({
 
   const [tab, setTab] = useState("socios");
   const [confirmState, setConfirmState] = useState(null);
+  const [consultas, setConsultas] = useState([]);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [loadingConsultas, setLoadingConsultas] = useState(false);
 
+  const cargarConsultas = async () => {
+    setLoadingConsultas(true);
+    try {
+      const { data } = await api.get("/community/messages");
+      setConsultas(data?.messages || []);
+    } catch {
+      notificar("No se pudieron cargar las consultas");
+    } finally {
+      setLoadingConsultas(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "consultas") {
+      cargarConsultas();
+    }
+  }, [tab]);
+
+  const handleResponderConsulta = async (msgId) => {
+    const texto = (replyDrafts[msgId] || "").trim();
+    if (!texto) return;
+    try {
+      const { data } = await api.post(`/community/messages/${msgId}/reply`, {
+        body: texto,
+      });
+      setConsultas((prev) =>
+        prev.map((m) => (m._id === msgId ? data.message : m)),
+      );
+      setReplyDrafts((prev) => ({ ...prev, [msgId]: "" }));
+      notificar("Respuesta enviada al socio");
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo enviar la respuesta");
+    }
+  };
   const [search, setSearch] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
   const [selectedProdId, setSelectedProdId] = useState("");
@@ -434,6 +473,7 @@ export default function EmployeeView({
     ...(puedeCrearRutinas
       ? [{ id: "rutinas", label: "Rutinas", icon: Dumbbell }]
       : []),
+    { id: "consultas", label: "Consultas", icon: MessageSquare },
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
     { id: "clave", label: "Mi Clave", icon: KeyRound },
     { id: "clases", label: "Clases", icon: Calendar },
@@ -1604,6 +1644,112 @@ export default function EmployeeView({
           onPreviewImage={onPreviewImage}
           notificar={notificar}
         />
+      )}
+      {/* =========================================================
+          PESTAÑA: CONSULTAS DE SOCIOS (RESPONDER 1 A 1)
+         ========================================================= */}
+      {tab === "consultas" && (
+        <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-white text-base">
+                Consultas de Socios ({consultas.length})
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Respondé directamente al socio; tu respuesta le aparecerá en su
+                panel de Consultas y Buzón.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={cargarConsultas}
+              className="bg-zinc-950 border border-zinc-800 hover:border-lime-400 text-xs font-bold text-lime-400 px-3 py-1.5 rounded-xl cursor-pointer"
+            >
+              Actualizar
+            </button>
+          </div>
+
+          {loadingConsultas ? (
+            <div className="text-xs text-zinc-400">Cargando consultas...</div>
+          ) : consultas.length === 0 ? (
+            <div className="text-xs text-zinc-500 bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+              No hay consultas de socios en las últimas 24 hs.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {consultas.map((m) => (
+                <div
+                  key={m._id}
+                  className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span className="font-bold text-lime-400">
+                      {m.sender?.name || "Socio"}
+                      {m.sender?.dni ? ` · DNI: ${m.sender.dni}` : ""}
+                    </span>
+                    <span>
+                      {new Date(m.createdAt).toLocaleString("es-AR", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </div>
+
+                  {m.subject && (
+                    <div className="font-bold text-white">{m.subject}</div>
+                  )}
+                  <p className="text-zinc-200 whitespace-pre-line">{m.body}</p>
+
+                  {(m.replies || []).length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {m.replies.map((rep, idx) => (
+                        <div
+                          key={rep._id || idx}
+                          className="bg-zinc-900 border-l-2 border-lime-400 p-2.5 rounded-r-lg text-zinc-300"
+                        >
+                          <div className="text-[10px] font-bold text-lime-400">
+                            {rep.sender?.name || "Staff CG"}:
+                          </div>
+                          <p className="whitespace-pre-line">{rep.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <input
+                      type="text"
+                      placeholder={`Responder a ${m.sender?.name || "socio"}...`}
+                      value={replyDrafts[m._id] || ""}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({
+                          ...prev,
+                          [m._id]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleResponderConsulta(m._id);
+                        }
+                      }}
+                      className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleResponderConsulta(m._id)}
+                      className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" /> Responder
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
     </div>
