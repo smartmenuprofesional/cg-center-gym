@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   Dumbbell,
   Calendar,
@@ -9,6 +9,7 @@ import {
   Eye,
   KeyRound,
   Send,
+  Pencil,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
+import RoutineEditorModal from "../components/RoutineEditorModal";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import ChangePasswordCard from "../components/ChangePasswordCard";
 import StaffChatPanel from "../components/StaffChatPanel";
@@ -52,6 +54,19 @@ const toDateStr = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate(),
   ).padStart(2, "0")}`;
+
+const puedeGestionarRutinas = (user) => {
+  if (!user) return false;
+  if (["admin", "superadmin"].includes(user.role)) return true;
+  return Boolean(user.permissions?.canCreateRoutines);
+};
+
+const ordenarPorNombre = (lista = []) =>
+  [...lista].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), "es", {
+      sensitivity: "base",
+    }),
+  );
 
 const claseAplicaEnFecha = (cls, dateStr) => {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -89,9 +104,11 @@ export default function TrainerView({
   onPreviewImage,
   notificar,
 }) {
+  const puedeGestionar = puedeGestionarRutinas(user);
   const [tab, setTab] = useState("rutinas");
   const [menuMovil, setMenuMovil] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
+  const [editingRoutine, setEditingRoutine] = useState(null);
 
   // Calendario mensual de clases
   const hoy = new Date();
@@ -102,8 +119,14 @@ export default function TrainerView({
   // Respuestas a consultas
   const [replyTexts, setReplyTexts] = useState({});
 
-  const alumnos = staffUsers.filter(
-    (u) => u.role === "client" && u.approvalStatus !== "pending",
+  const alumnos = useMemo(
+    () =>
+      ordenarPorNombre(
+        staffUsers.filter(
+          (u) => u.role === "client" && u.approvalStatus !== "pending",
+        ),
+      ),
+    [staffUsers],
   );
 
   // Solicitudes de rutinas enviadas a este profesor (o al staff en general)
@@ -137,8 +160,10 @@ export default function TrainerView({
           await api.delete(`/routines/${rut._id}`);
           notificar("Rutina eliminada");
           onRefresh();
-        } catch {
-          notificar("No se pudo eliminar la rutina");
+        } catch (err) {
+          notificar(
+            err.response?.data?.error || "No se pudo eliminar la rutina",
+          );
         }
       },
     });
@@ -214,13 +239,20 @@ export default function TrainerView({
         onCancel={() => setConfirmState(null)}
       />
 
+      <RoutineEditorModal
+        routine={editingRoutine}
+        onClose={() => setEditingRoutine(null)}
+        onSaved={() => onRefresh()}
+        notificar={notificar}
+      />
+
       <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
         <div>
           <div className="text-xs font-bold uppercase text-lime-400">
             Panel de Profesor · CG Center Gym
           </div>
           <h2 className="text-lg sm:text-xl font-black text-white mt-0.5">
-            Hola Prof. {user.name}
+            Hola {nombreProfe(user.name)}
           </h2>
         </div>
 
@@ -319,13 +351,20 @@ export default function TrainerView({
             </div>
           )}
 
-          <MachineRoutineBuilder
-            machines={machines}
-            students={alumnos}
-            isClientSelf={false}
-            onSaveRoutine={handleSaveRoutine}
-            onPreviewImage={onPreviewImage}
-          />
+          {puedeGestionar ? (
+            <MachineRoutineBuilder
+              machines={machines}
+              students={alumnos}
+              isClientSelf={false}
+              onSaveRoutine={handleSaveRoutine}
+              onPreviewImage={onPreviewImage}
+            />
+          ) : (
+            <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 text-xs text-zinc-400">
+              No tenés permiso habilitado para armar o editar rutinas.
+              Solicitalo a Administración.
+            </div>
+          )}
 
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white text-base">
@@ -347,27 +386,40 @@ export default function TrainerView({
                       <div>
                         <div className="text-xs font-bold text-lime-400">
                           Socio: {rut.client?.name || "Alumno"}
-                          {rut.createdBy?.name
-                            ? ` · Armada por: Prof. ${rut.createdBy.name}`
+                          {rut.trainer?.name
+                            ? ` · Armada por: ${nombreProfe(rut.trainer.name)}`
                             : ""}
                         </div>
                         <div className="font-bold text-white text-sm">
                           {rut.title}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRoutine(rut)}
-                        className="p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {puedeGestionar && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingRoutine(rut)}
+                            className="p-1.5 text-sky-400 hover:bg-sky-500/10 rounded-lg cursor-pointer"
+                            title="Editar rutina"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRoutine(rut)}
+                            className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer"
+                            title="Eliminar rutina"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
                       {(rut.exercises || []).map((ex, idx) => (
                         <div
-                          key={idx}
+                          key={ex._id || idx}
                           className="flex items-center justify-between gap-2 bg-zinc-900/90 rounded-xl px-2.5 py-2 text-xs"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -522,8 +574,8 @@ export default function TrainerView({
                           </div>
                         </div>
                         <span className="text-xs font-bold bg-zinc-900 border border-zinc-700 px-3 py-1 rounded-xl text-zinc-200">
-                          {inscriptosEnFecha.length} / {cls.maxCapacity}{" "}
-                          inscriptos
+                          {inscriptosEnFecha.length} /{" "}
+                          {cls.maxCapacity ?? cls.capacity ?? 15} inscriptos
                         </span>
                       </div>
 
@@ -641,6 +693,7 @@ export default function TrainerView({
           )}
         </div>
       )}
+
       {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
     </div>
   );

@@ -213,7 +213,10 @@ export default function App() {
         "superadmin",
       ].includes(role);
       const usaClases = role !== "superadmin";
-      const usaRutinas = ["client", "trainer", "employee"].includes(role);
+      const usaRutinas =
+        ["client", "trainer", "admin"].includes(role) ||
+        (["employee", "maintenance"].includes(role) &&
+          Boolean(usuarioActual.permissions?.canCreateRoutines));
       const usaPosts = role !== "superadmin";
       const usaRanking = role === "client";
       const usaDesafios = ["client", "admin", "employee"].includes(role);
@@ -980,6 +983,7 @@ export default function App() {
               classes={clasesPanel}
               staffUsers={staffUsers}
               posts={posts}
+              routines={routines}
               staffChatMessages={staffChatMessages}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}
@@ -998,6 +1002,7 @@ export default function App() {
               posts={posts}
               machines={machines}
               messages={messages}
+              routines={routines}
               staffChatMessages={staffChatMessages}
               challengesData={challengesData}
               feedbackList={feedbackList}

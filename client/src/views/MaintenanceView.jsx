@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   Wrench,
   MessageCircle,
@@ -11,10 +11,16 @@ import {
   Eye,
   Menu,
   X,
+  Dumbbell,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import StaffChatPanel from "../components/StaffChatPanel";
 import ChangePasswordCard from "../components/ChangePasswordCard";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
+import ConfirmModal from "../components/ConfirmModal";
+import MachineRoutineBuilder from "../components/MachineRoutineBuilder";
+import RoutineEditorModal from "../components/RoutineEditorModal";
 import api from "../services/api";
 
 const TAREAS_DIARIAS = [
@@ -24,22 +30,54 @@ const TAREAS_DIARIAS = [
   "Control de higiene en vestuarios y duchas",
 ];
 
+const puedeGestionarRutinas = (user) => {
+  if (!user) return false;
+  if (["admin", "superadmin"].includes(user.role)) return true;
+  return Boolean(user.permissions?.canCreateRoutines);
+};
+
+const ordenarPorNombre = (lista = []) =>
+  [...lista].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), "es", {
+      sensitivity: "base",
+    }),
+  );
+
+const nombreProfe = (name = "") =>
+  `Prof. ${String(name)
+    .replace(/^((prof\.?|profe)\s+)+/i, "")
+    .trim()}`;
+
 export default function MaintenanceView({
   user,
   siteConfig,
   machines = [],
   staffUsers = [],
   posts = [],
+  routines = [],
   staffChatMessages = [],
   onRefresh,
   onPreviewImage,
   notificar,
 }) {
+  const puedeCrearRutinas = puedeGestionarRutinas(user);
   const [tab, setTab] = useState("sala");
   const [menuMovil, setMenuMovil] = useState(false);
   const [tareasHechas, setTareasHechas] = useState([]);
   const [reportMachine, setReportMachine] = useState("");
   const [reportDetail, setReportDetail] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const [editingRoutine, setEditingRoutine] = useState(null);
+
+  const clientesAprobados = useMemo(
+    () =>
+      ordenarPorNombre(
+        staffUsers.filter(
+          (u) => u.role === "client" && u.approvalStatus !== "pending",
+        ),
+      ),
+    [staffUsers],
+  );
 
   const toggleTarea = (tarea) => {
     setTareasHechas((prev) =>
@@ -75,8 +113,42 @@ export default function MaintenanceView({
     }
   };
 
+  const handleGuardarRutina = async (payload) => {
+    try {
+      await api.post("/routines", payload);
+      notificar("¡Rutina asignada al socio!");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo guardar la rutina");
+    }
+  };
+
+  const handleDeleteRoutine = (rut) => {
+    setConfirmState({
+      title: "Eliminar rutina",
+      message: `¿Querés eliminar "${rut.title}"?`,
+      confirmText: "Eliminar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/routines/${rut._id}`);
+          notificar("Rutina eliminada");
+          onRefresh();
+        } catch (err) {
+          notificar(
+            err.response?.data?.error || "No se pudo eliminar la rutina",
+          );
+        }
+      },
+    });
+  };
+
   const TABS_MANT = [
     { id: "sala", label: "Cuidado de Sala", icon: Wrench },
+    ...(puedeCrearRutinas
+      ? [{ id: "rutinas", label: "Rutinas", icon: Dumbbell }]
+      : []),
     { id: "chat", label: "Chat CG Center", icon: MessageCircle },
     { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
     { id: "clave", label: "Mi Clave", icon: KeyRound },
@@ -84,6 +156,23 @@ export default function MaintenanceView({
 
   return (
     <div className="space-y-5">
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      <RoutineEditorModal
+        routine={editingRoutine}
+        onClose={() => setEditingRoutine(null)}
+        onSaved={() => onRefresh()}
+        notificar={notificar}
+      />
+
       <div className="bg-zinc-900/90 border border-lime-400/30 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
         <div>
           <div className="text-xs font-bold uppercase text-lime-400">
@@ -130,7 +219,11 @@ export default function MaintenanceView({
         </div>
       )}
 
-      <div className="hidden sm:grid sm:grid-cols-4 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div
+        className={`hidden sm:grid gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800 ${
+          puedeCrearRutinas ? "sm:grid-cols-5" : "sm:grid-cols-4"
+        }`}
+      >
         {TABS_MANT.map((t) => {
           const Icon = t.icon;
           return (
@@ -260,7 +353,76 @@ export default function MaintenanceView({
           </div>
         </div>
       )}
+
+      {tab === "rutinas" && puedeCrearRutinas && (
+        <div className="space-y-6">
+          <MachineRoutineBuilder
+            machines={machines}
+            students={clientesAprobados}
+            isClientSelf={false}
+            onSaveRoutine={handleGuardarRutina}
+            onPreviewImage={onPreviewImage}
+          />
+
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-base">
+              Rutinas Cargadas ({routines.length})
+            </h3>
+            {routines.length === 0 ? (
+              <div className="text-xs text-zinc-500">
+                Todavía no hay rutinas cargadas.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {routines.map((rut) => (
+                  <div
+                    key={rut._id}
+                    className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-lime-400">
+                          Socio: {rut.client?.name || "Alumno"}
+                          {rut.trainer?.name
+                            ? ` · Armada por: ${nombreProfe(rut.trainer.name)}`
+                            : ""}
+                        </div>
+                        <div className="font-bold text-white text-sm">
+                          {rut.title}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setEditingRoutine(rut)}
+                          className="p-1.5 text-sky-400 hover:bg-sky-500/10 rounded-lg cursor-pointer"
+                          title="Editar rutina"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoutine(rut)}
+                          className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer"
+                          title="Eliminar rutina"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      {(rut.exercises || []).length} ejercicio(s)
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "clave" && <ChangePasswordCard notificar={notificar} />}
+
       {tab === "chat" && (
         <StaffChatPanel
           user={user}
