@@ -84,18 +84,20 @@ router.post("/login", limiterLogin, async (req, res) => {
     if (rawIdentifier.includes("@")) {
       user = await User.findOne({
         email: rawIdentifier.toLowerCase(),
+        isDeleted: { $ne: true },
       }).populate("assignedTrainer", "name positionTitle avatar");
     } else {
       const dniLimpio = normalizarDni(rawIdentifier);
       if (dniLimpio.length >= 6) {
-        user = await User.findOne({ dni: dniLimpio }).populate(
-          "assignedTrainer",
-          "name positionTitle avatar",
-        );
+        user = await User.findOne({
+          dni: dniLimpio,
+          isDeleted: { $ne: true },
+        }).populate("assignedTrainer", "name positionTitle avatar");
       }
       if (!user) {
         user = await User.findOne({
           email: rawIdentifier.toLowerCase(),
+          isDeleted: { $ne: true },
         }).populate("assignedTrainer", "name positionTitle avatar");
       }
     }
@@ -257,6 +259,10 @@ router.put("/change-password", protect, async (req, res) => {
     }
 
     const user = await User.findById(req.user._id);
+    if (!user || user.isDeleted) {
+      return res.status(404).json({ error: "Usuario no encontrado." });
+    }
+
     const ok = await bcrypt.compare(currentPassword, user.password);
     if (!ok) {
       return res
@@ -286,6 +292,9 @@ router.get("/me", protect, async (req, res) => {
     const user = await User.findById(req.user._id)
       .select("-password")
       .populate("assignedTrainer", "name positionTitle avatar");
+    if (!user || user.isDeleted) {
+      return res.status(404).json({ error: "Usuario no encontrado." });
+    }
     res.json({ ok: true, user });
   } catch (error) {
     res.json({ ok: true, user: req.user });
@@ -294,14 +303,33 @@ router.get("/me", protect, async (req, res) => {
 
 router.get("/users", protect, async (req, res) => {
   try {
+    const role = req.user.role;
+    const esAdminOSuper = ["admin", "superadmin"].includes(role);
+    const esStaffOperativo = ["employee", "trainer"].includes(role);
+
     const filtro =
-      req.user.role === "superadmin"
+      role === "superadmin"
         ? { isDeleted: { $ne: true } }
-        : { role: { $ne: "superadmin" }, isDeleted: { $ne: true } };
+        : esAdminOSuper || esStaffOperativo
+          ? { role: { $ne: "superadmin" }, isDeleted: { $ne: true } }
+          : {
+              role: { $ne: "superadmin" },
+              isDeleted: { $ne: true },
+              approvalStatus: { $nin: ["pending", "rejected"] },
+            };
+
+    // Clientes y mantenimiento no reciben DNI, correo, teléfono ni respaldos de terceros
+    const projection = esAdminOSuper
+      ? "-password"
+      : esStaffOperativo
+        ? "-password -backupDni -backupEmail"
+        : "name role positionTitle avatar points approvalStatus workSchedule assignedTrainer";
+
     const users = await User.find(filtro)
-      .select("-password")
+      .select(projection)
       .populate("assignedTrainer", "name positionTitle avatar")
       .sort({ name: 1 });
+
     res.json({ ok: true, users });
   } catch (error) {
     res.status(500).json({ error: "Error al cargar usuarios." });

@@ -40,6 +40,7 @@ const CATEGORIAS_PROD = [
 export default function EmployeeView({
   user,
   siteConfig,
+  hasActiveChallenge,
   machines = [],
   classes = [],
   staffUsers = [],
@@ -104,7 +105,9 @@ export default function EmployeeView({
     redeemCostPoints: "0",
   });
 
-  const hayDesafioActivo = Boolean(siteConfig?.hasActiveChallenge);
+  const hayDesafioActivo = Boolean(hasActiveChallenge);
+  const rankingAnualIniciado = Boolean(siteConfig?.annualRankingStarted);
+  const bloquearPuntos = hayDesafioActivo || rankingAnualIniciado;
 
   const [reportMachineId, setReportMachineId] = useState(
     machines[0]?._id || "",
@@ -133,9 +136,32 @@ export default function EmployeeView({
         (c) =>
           c.name.toLowerCase().includes(q) ||
           (c.dni && c.dni.toLowerCase().includes(q)) ||
-          (c.phone && c.phone.toLowerCase().includes(q)),
+          (c.phone && c.phone.toLowerCase().includes(q)) ||
+          (c.email && c.email.toLowerCase().includes(q)),
       )
     : clientesAprobados.slice(0, 35);
+
+  const prodActivoId = selectedProdId || products[0]?._id || "";
+  const prodActivo = products.find((p) => p._id === prodActivoId) || null;
+  const prodEsCanjeable =
+    Boolean(prodActivo) &&
+    prodActivo.itemType !== "service" &&
+    prodActivo.category !== "servicios" &&
+    Boolean(prodActivo.isRedeemable) &&
+    (prodActivo.redeemCostPoints || 0) > 0;
+
+  const claseActiva =
+    classes.find((cls) => cls._id === (selectedClassId || classes[0]?._id)) ||
+    null;
+  const inscriptosClaseFecha = (claseActiva?.dateBookings || []).filter(
+    (b) => b.date === selectedDate,
+  );
+  const cupoClaseActiva =
+    claseActiva?.maxCapacity ?? claseActiva?.capacity ?? 15;
+
+  const maquinasConProblema = machines.filter(
+    (m) => m.status === "damaged" || m.status === "maintenance",
+  );
 
   const handleCrearSocioRapido = async (e) => {
     e.preventDefault();
@@ -225,12 +251,14 @@ export default function EmployeeView({
   };
 
   const handleOperacionProducto = async (cliente, mode) => {
-    const prodId = selectedProdId || products[0]?._id;
-    if (!prodId) return;
+    if (!prodActivoId) {
+      notificar("No hay productos cargados todavía");
+      return;
+    }
     try {
       await api.post("/ops/transactions", {
         clientId: cliente._id,
-        productId: prodId,
+        productId: prodActivoId,
         mode,
         quantity: Number(prodQty) || 1,
       });
@@ -287,29 +315,56 @@ export default function EmployeeView({
 
   const handleGuardarEdicionProducto = async (prodId) => {
     try {
-      await api.put(`/ops/products/${prodId}`, editProdForm);
+      const payload =
+        editProdForm.itemType === "service"
+          ? {
+              ...editProdForm,
+              category: "servicios",
+              pointsAwarded: 0,
+              isRedeemable: false,
+              redeemCostPoints: 0,
+            }
+          : editProdForm;
+      const { data } = await api.put(`/ops/products/${prodId}`, payload);
       setEditingProdId("");
-      notificar("Ítem actualizado");
+      notificar(
+        data?.pointsLocked
+          ? "Ítem actualizado (puntos bloqueados por desafío activo)"
+          : "Ítem actualizado",
+      );
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "Error al actualizar ítem");
     }
   };
 
-  const handleEliminarProducto = async (id) => {
-    try {
-      await api.delete(`/ops/products/${id}`);
-      notificar("Ítem eliminado");
-      onRefresh();
-    } catch {
-      notificar("Error al eliminar ítem");
-    }
+  const handleEliminarProducto = (prod) => {
+    setConfirmState({
+      title: "Eliminar ítem",
+      message: `¿Seguro que querés eliminar "${prod.name}" del catálogo?`,
+      confirmText: "Eliminar",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await api.delete(`/ops/products/${prod._id}`);
+          notificar("Ítem eliminado");
+          onRefresh();
+        } catch {
+          notificar("Error al eliminar ítem");
+        }
+      },
+    });
   };
 
   const handleReportarFalla = async (e) => {
     e.preventDefault();
     const mId = reportMachineId || machines[0]?._id;
-    if (!mId || !reportIssue.trim()) return;
+    if (!mId) {
+      notificar("Seleccioná una máquina");
+      return;
+    }
+    if (!reportIssue.trim()) return;
     try {
       await api.put(`/catalog/machines/${mId}/status`, {
         status: "damaged",
@@ -326,16 +381,33 @@ export default function EmployeeView({
   const handleReservarParaSocio = async (e) => {
     e.preventDefault();
     const cId = selectedClassId || classes[0]?._id;
-    if (!cId || !clientIdToBook) return;
+    if (!cId || !clientIdToBook) {
+      notificar("Seleccioná una clase y un socio");
+      return;
+    }
     try {
-      await api.post(`/classes/${cId}/book`, {
+      const { data } = await api.post(`/classes/${cId}/book`, {
         dateStr: selectedDate,
         clientId: clientIdToBook,
       });
-      notificar("Socio inscripto en la clase");
+      notificar(data?.mensaje || "Socio inscripto en la clase");
       onRefresh();
     } catch (err) {
       notificar(err.response?.data?.error || "No se pudo inscribir");
+    }
+  };
+
+  const handleCancelarReservaSocio = async (bookingUser) => {
+    if (!claseActiva || !bookingUser?._id) return;
+    try {
+      const { data } = await api.post(`/classes/${claseActiva._id}/cancel`, {
+        dateStr: selectedDate,
+        clientId: bookingUser._id,
+      });
+      notificar(data?.mensaje || "Reserva cancelada");
+      onRefresh();
+    } catch (err) {
+      notificar(err.response?.data?.error || "No se pudo cancelar la reserva");
     }
   };
 
@@ -363,6 +435,7 @@ export default function EmployeeView({
     { id: "fallas", label: "Reportar Falla", icon: Wrench },
     { id: "comunidad", label: "Comunidad", icon: ThumbsUp },
   ];
+
   return (
     <div className="space-y-6">
       <ConfirmModal
@@ -555,24 +628,31 @@ export default function EmployeeView({
           )}
 
           {/* Buscador */}
-          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4">
+          <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 space-y-1.5">
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar socio por DNI, apellido o nombre..."
+                placeholder="Buscar socio por DNI, nombre, teléfono o correo..."
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
               />
             </div>
+            {!q && clientesAprobados.length > 35 && (
+              <div className="text-[11px] text-zinc-500 pl-1">
+                Mostrando 35 de {clientesAprobados.length} socios. Usá el
+                buscador para ubicar al resto.
+              </div>
+            )}
           </div>
 
           {/* Listado de socios */}
           <div className="bg-zinc-900/85 border border-zinc-800 rounded-2xl p-4 divide-y divide-zinc-800">
             {clientesFiltrados.map((c) => {
               const abierto = selectedClientId === c._id;
-              const editando = editingClientId === c._id;
+              const editando =
+                editingClientId === c._id && puedeRegistrarSocios;
 
               return (
                 <div key={c._id} className="py-3 space-y-3">
@@ -716,13 +796,15 @@ export default function EmployeeView({
                           </button>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() => abrirEdicionSocio(c)}
-                          className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" /> Editar
-                        </button>
+                        {puedeRegistrarSocios && (
+                          <button
+                            type="button"
+                            onClick={() => abrirEdicionSocio(c)}
+                            className="bg-zinc-950 border border-zinc-800 hover:border-sky-400 text-sky-300 px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Editar
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -790,7 +872,7 @@ export default function EmployeeView({
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <select
-                            value={selectedProdId || products[0]?._id || ""}
+                            value={prodActivoId}
                             onChange={(e) => setSelectedProdId(e.target.value)}
                             className="flex-1 min-w-[150px] bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs outline-none"
                           >
@@ -825,13 +907,17 @@ export default function EmployeeView({
                           >
                             Venta (+pts)
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOperacionProducto(c, "redeem")}
-                            className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
-                          >
-                            Canjear
-                          </button>
+                          {prodEsCanjeable && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOperacionProducto(c, "redeem")
+                              }
+                              className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
+                            >
+                              Canjear ({prodActivo.redeemCostPoints} pts)
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1096,6 +1182,32 @@ export default function EmployeeView({
                           </div>
                         </div>
 
+                        {editProdForm.itemType === "product" && (
+                          <div>
+                            <label className="block text-[10px] text-zinc-400 mb-0.5">
+                              Categoría
+                            </label>
+                            <select
+                              value={editProdForm.category}
+                              onChange={(e) =>
+                                setEditProdForm({
+                                  ...editProdForm,
+                                  category: e.target.value,
+                                })
+                              }
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 outline-none"
+                            >
+                              {CATEGORIAS_PROD.filter(
+                                (c) => c.id !== "servicios",
+                              ).map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="block text-[10px] text-zinc-400 mb-0.5">
@@ -1140,11 +1252,11 @@ export default function EmployeeView({
                             <div>
                               <label className="block text-[10px] text-zinc-400 mb-0.5">
                                 Puntos que suma{" "}
-                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                                {bloquearPuntos ? "(Bloqueado)" : ""}
                               </label>
                               <input
                                 type="number"
-                                disabled={hayDesafioActivo}
+                                disabled={bloquearPuntos}
                                 value={editProdForm.pointsAwarded}
                                 onChange={(e) =>
                                   setEditProdForm({
@@ -1158,11 +1270,11 @@ export default function EmployeeView({
                             <div>
                               <label className="block text-[10px] text-zinc-400 mb-0.5">
                                 Puntos para canje{" "}
-                                {hayDesafioActivo ? "(Bloqueado)" : ""}
+                                {bloquearPuntos ? "(Bloqueado)" : ""}
                               </label>
                               <input
                                 type="number"
-                                disabled={hayDesafioActivo}
+                                disabled={bloquearPuntos}
                                 value={editProdForm.redeemCostPoints}
                                 onChange={(e) =>
                                   setEditProdForm({
@@ -1265,7 +1377,7 @@ export default function EmployeeView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleEliminarProducto(p._id)}
+                            onClick={() => handleEliminarProducto(p)}
                             className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
                             title="Eliminar"
                           >
@@ -1361,6 +1473,47 @@ export default function EmployeeView({
               Inscribir Socio
             </button>
           </form>
+
+          {claseActiva && (
+            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-white">
+                  Inscriptos para {claseActiva.title} · {selectedDate}
+                </span>
+                <span className="text-lime-400 font-bold">
+                  Cupo: {inscriptosClaseFecha.length} / {cupoClaseActiva}
+                </span>
+              </div>
+
+              {inscriptosClaseFecha.length === 0 ? (
+                <div className="text-zinc-500">
+                  Sin reservas cargadas para esta fecha.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {inscriptosClaseFecha.map((b, idx) => (
+                    <span
+                      key={b._id || `${b.user?._id}-${idx}`}
+                      className="inline-flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-200"
+                    >
+                      <span>
+                        {b.user?.name || "Socio"}
+                        {b.user?.dni ? ` · ${b.user.dni}` : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelarReservaSocio(b.user)}
+                        className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                        title="Cancelar reserva"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1384,6 +1537,11 @@ export default function EmployeeView({
               {machines.map((m) => (
                 <option key={m._id} value={m._id}>
                   {m.name}
+                  {m.status === "damaged"
+                    ? " (Dañada)"
+                    : m.status === "maintenance"
+                      ? " (En mantenimiento)"
+                      : ""}
                 </option>
               ))}
             </select>
@@ -1404,6 +1562,26 @@ export default function EmployeeView({
               Enviar Reporte
             </button>
           </form>
+
+          {maquinasConProblema.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-zinc-800 text-xs">
+              <div className="font-bold text-amber-300">
+                Máquinas actualmente con reporte ({maquinasConProblema.length}):
+              </div>
+              {maquinasConProblema.map((m) => (
+                <div
+                  key={m._id}
+                  className="bg-zinc-950 border border-amber-500/30 rounded-xl px-3 py-2 flex flex-wrap justify-between gap-2"
+                >
+                  <span className="text-white font-bold">{m.name}</span>
+                  <span className="text-amber-300">
+                    {m.status === "damaged" ? "Dañada" : "En mantenimiento"}
+                    {m.issueNote ? ` · ${m.issueNote}` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1416,7 +1594,7 @@ export default function EmployeeView({
           posts={posts}
           communityAds={siteConfig?.communityAds || []}
           pointsForPost={siteConfig?.pointsConfig?.communityPost ?? 20}
-          annualRankingStarted={Boolean(siteConfig?.annualRankingStarted)}
+          annualRankingStarted={bloquearPuntos}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}
           notificar={notificar}

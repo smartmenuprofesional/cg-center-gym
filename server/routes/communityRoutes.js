@@ -5,24 +5,63 @@ const Message = require("../models/Message");
 const User = require("../models/User");
 const SiteConfig = require("../models/SiteConfig");
 const Transaction = require("../models/Transaction");
+const Challenge = require("../models/Challenge");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
-const { subirImagenCloudinary } = require("../config/cloudinary");
+const { cloudinary, subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const esMimeImagen = (file.mimetype || "").startsWith("image/");
+    const esExtImagen = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(
+      file.originalname || "",
+    );
+    if (esMimeImagen || esExtImagen) {
+      return cb(null, true);
+    }
+    return cb(new Error("Solo se permiten archivos de imagen."));
+  },
 });
 
 const HORAS_24_MS = 24 * 60 * 60 * 1000;
+
+const obtenerEstadoDesafios = async () => {
+  const ahora = new Date();
+  const [config, activeWeekly, activeMonthly] = await Promise.all([
+    SiteConfig.findOne({ key: "main" }).lean(),
+    Challenge.countDocuments({
+      period: "weekly",
+      status: "active",
+      endDate: { $gt: ahora },
+    }),
+    Challenge.countDocuments({
+      period: "monthly",
+      status: "active",
+      endDate: { $gt: ahora },
+    }),
+  ]);
+  const annual = Boolean(config?.annualRankingStarted);
+  const weekly = activeWeekly > 0;
+  const monthly = activeMonthly > 0;
+  return {
+    config,
+    weekly,
+    monthly,
+    annual,
+    pointsEnabled: weekly || monthly || annual,
+  };
+};
 
 // =========================================================
 // RANKING ANUAL DE SOCIOS
 // =========================================================
 router.get("/ranking", protect, async (req, res) => {
   try {
-    const [config, ranking] = await Promise.all([
-      SiteConfig.findOne({ key: "main" }).lean(),
+    const [estado, ranking] = await Promise.all([
+      obtenerEstadoDesafios(),
       User.find({
         role: "client",
         approvalStatus: { $ne: "pending" },
@@ -36,9 +75,11 @@ router.get("/ranking", protect, async (req, res) => {
 
     res.json({
       ok: true,
-      annualRankingStarted: Boolean(config?.annualRankingStarted),
-      annualRankingStartedAt: config?.annualRankingStartedAt || null,
-      communityPostPoints: config?.pointsConfig?.communityPost ?? 20,
+      annualRankingStarted: estado.annual,
+      annualRankingStartedAt: estado.config?.annualRankingStartedAt || null,
+      hasActiveChallenge: estado.weekly || estado.monthly,
+      pointsEnabled: estado.pointsEnabled,
+      communityPostPoints: estado.config?.pointsConfig?.communityPost ?? 20,
       ranking,
     });
   } catch (error) {
@@ -93,19 +134,20 @@ router.post("/posts", protect, upload.single("imagen"), async (req, res) => {
     });
 
     if (req.user.role === "client") {
-      const cfg = await SiteConfig.findOne({ key: "main" }).lean();
-      const rankingIniciado = Boolean(cfg?.annualRankingStarted);
-      const ptsPost = Number(cfg?.pointsConfig?.communityPost ?? 20);
+      const estado = await obtenerEstadoDesafios();
+      const ptsPost = Number(estado.config?.pointsConfig?.communityPost ?? 20);
 
-      if (rankingIniciado && ptsPost > 0) {
+      if (estado.pointsEnabled && ptsPost > 0) {
+        const incPoints = {
+          "points.redeemable": ptsPost,
+          "points.total": ptsPost,
+        };
+        if (estado.weekly) incPoints["points.weekly"] = ptsPost;
+        if (estado.monthly) incPoints["points.monthly"] = ptsPost;
+        if (estado.annual) incPoints["points.annual"] = ptsPost;
+
         await User.findByIdAndUpdate(req.user._id, {
-          $inc: {
-            "points.weekly": ptsPost,
-            "points.monthly": ptsPost,
-            "points.annual": ptsPost,
-            "points.redeemable": ptsPost,
-            "points.total": ptsPost,
-          },
+          $inc: incPoints,
         });
 
         await Transaction.create({
@@ -133,26 +175,28 @@ router.post("/posts", protect, upload.single("imagen"), async (req, res) => {
 
 router.put("/posts/:id/clap", protect, async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
+    const post = await Post.findById(req.params.id).select("claps");
     if (!post) {
       return res.status(404).json({ error: "Publicación no encontrada." });
     }
 
     const userIdStr = String(req.user._id);
-    const clapsActuales = Array.isArray(post.claps)
-      ? post.claps.filter(Boolean).map((id) => String(id))
-      : [];
+    const yaApoyo = Array.isArray(post.claps)
+      ? post.claps.some((id) => id && String(id) === userIdStr)
+      : false;
 
-    const yaApoyo = clapsActuales.includes(userIdStr);
-    const nuevosClaps = yaApoyo
-      ? clapsActuales.filter((id) => id !== userIdStr)
-      : [...clapsActuales, userIdStr];
+    const updated = await Post.findByIdAndUpdate(
+      post._id,
+      yaApoyo
+        ? { $pull: { claps: req.user._id } }
+        : { $addToSet: { claps: req.user._id } },
+      { new: true },
+    ).select("claps");
 
-    await Post.findByIdAndUpdate(post._id, {
-      $set: { claps: nuevosClaps },
+    res.json({
+      ok: true,
+      clapsCount: Array.isArray(updated?.claps) ? updated.claps.length : 0,
     });
-
-    res.json({ ok: true, clapsCount: nuevosClaps.length });
   } catch (error) {
     console.error("Error en clap:", error);
     res.status(500).json({ error: "No se pudo registrar el apoyo." });
@@ -178,6 +222,10 @@ router.delete("/posts/:id", protect, async (req, res) => {
         error:
           "Sin permiso para eliminar esta publicación (no podés borrar publicaciones de Administración).",
       });
+    }
+
+    if (post.image?.public_id) {
+      await cloudinary.uploader.destroy(post.image.public_id).catch(() => {});
     }
 
     await Post.findByIdAndDelete(post._id);
@@ -262,6 +310,27 @@ router.post("/messages/:id/reply", protect, async (req, res) => {
       return res.status(400).json({ error: "Escribí una respuesta." });
     }
 
+    const original = await Message.findById(req.params.id).select(
+      "sender recipients targetRole",
+    );
+    if (!original) {
+      return res.status(404).json({ error: "Consulta no encontrada." });
+    }
+
+    const userIdStr = String(req.user._id);
+    const esStaff = ["admin", "superadmin", "employee", "trainer"].includes(
+      req.user.role,
+    );
+    const esParticipante =
+      String(original.sender) === userIdStr ||
+      (original.recipients || []).some((r) => String(r) === userIdStr);
+
+    if (!esStaff && !esParticipante) {
+      return res
+        .status(403)
+        .json({ error: "Sin permiso para responder esta consulta." });
+    }
+
     const msg = await Message.findByIdAndUpdate(
       req.params.id,
       {
@@ -316,52 +385,84 @@ router.put(
   authorizeRoles("admin", "superadmin", "employee"),
   async (req, res) => {
     try {
+      const target = await User.findById(req.params.id).select(
+        "role isDeleted",
+      );
+      if (!target || target.isDeleted) {
+        return res.status(404).json({ error: "Usuario no encontrado." });
+      }
+      if (target.role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "Sin permiso para modificar esta cuenta." });
+      }
+
       const { addPoints, assignedTrainer, role, phone, email, name } = req.body;
       const update = {};
 
-      if (assignedTrainer !== undefined)
+      if (assignedTrainer !== undefined) {
         update.assignedTrainer = assignedTrainer || null;
-      if (role && ["admin", "superadmin"].includes(req.user.role))
+      }
+      if (role && ["admin", "superadmin"].includes(req.user.role)) {
+        if (role === "superadmin" && req.user.role !== "superadmin") {
+          return res
+            .status(403)
+            .json({ error: "No podés asignar el rol superadmin." });
+        }
         update.role = role;
+      }
       if (phone !== undefined) update.phone = String(phone).trim();
-      if (email !== undefined && String(email).trim())
+      if (email !== undefined && String(email).trim()) {
         update.email = String(email).trim().toLowerCase();
-      if (name !== undefined && String(name).trim())
+      }
+      if (name !== undefined && String(name).trim()) {
         update.name = String(name).trim();
-
-      const cfg = await SiteConfig.findOne({ key: "main" }).lean();
-      const rankingIniciado = Boolean(cfg?.annualRankingStarted);
+      }
 
       const query = { $set: update };
-      if (addPoints && Number(addPoints) !== 0) {
-        if (!rankingIniciado) {
+      const pts = Number(addPoints || 0);
+
+      if (pts !== 0) {
+        const puedeDarPuntos =
+          ["admin", "superadmin"].includes(req.user.role) ||
+          req.user.permissions?.canGivePoints === true;
+        if (!puedeDarPuntos) {
+          return res
+            .status(403)
+            .json({ error: "No tenés permiso para ajustar puntos." });
+        }
+
+        const estado = await obtenerEstadoDesafios();
+        if (!estado.pointsEnabled) {
           return res.status(400).json({
             error:
-              "El Ranking Anual aún no inició. Administración debe dar el OK primero.",
+              "No hay un desafío ni el Ranking Anual activos. Iniciá uno primero.",
           });
         }
-        const pts = Number(addPoints);
-        query.$inc = {
-          "points.weekly": pts,
-          "points.monthly": pts,
-          "points.annual": pts,
+
+        const incPoints = {
           "points.redeemable": pts,
           "points.total": pts,
         };
+        if (estado.weekly) incPoints["points.weekly"] = pts;
+        if (estado.monthly) incPoints["points.monthly"] = pts;
+        if (estado.annual) incPoints["points.annual"] = pts;
+
+        query.$inc = incPoints;
       }
 
       const updatedUser = await User.findByIdAndUpdate(req.params.id, query, {
         new: true,
       }).select("-password");
 
-      if (rankingIniciado && addPoints && Number(addPoints) > 0) {
+      if (pts > 0) {
         await Transaction.create({
           type: "promo_bonus",
           client: req.params.id,
           staff: req.user._id,
-          description: `Ajuste manual de puntos (+${Number(addPoints)} pts)`,
+          description: `Ajuste manual de puntos (+${pts} pts)`,
           amountARS: 0,
-          pointsDelta: Number(addPoints),
+          pointsDelta: pts,
         });
       }
 

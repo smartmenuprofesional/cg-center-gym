@@ -17,6 +17,7 @@ const siteConfigSchema = new mongoose.Schema(
     hoursSaturday: { type: String, default: "09:00 a 21:00 hs" },
     themeColor: { type: String, default: "lime" },
     logoUrl: { type: String, default: "" },
+    logoPublicId: { type: String, default: "" },
     heroTitle: { type: String, default: "COMENZÁ AHORA EL CAMBIO" },
     heroSubtitle: {
       type: String,
@@ -30,6 +31,7 @@ const siteConfigSchema = new mongoose.Schema(
         caption: { type: String, default: "" },
       },
     ],
+    galleryInitialized: { type: Boolean, default: false },
     plans: [
       {
         name: { type: String, required: true },

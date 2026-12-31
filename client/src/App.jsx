@@ -15,12 +15,14 @@ import {
   LogOut,
   Home,
   LayoutDashboard,
+  MessageCircle,
 } from "lucide-react";
 import api from "./services/api";
 import AuthModal from "./components/AuthModal";
 import InstallAppButton from "./components/InstallAppButton";
 import DailyWelcomeBanner from "./components/DailyWelcomeBanner";
 import ImageLightboxModal from "./components/ImageLightboxModal";
+import TermsModal from "./components/TermsModal";
 import ClientView from "./views/ClientView";
 import TrainerView from "./views/TrainerView";
 import EmployeeView from "./views/EmployeeView";
@@ -85,6 +87,44 @@ const EMPTY_AUDIT = {
   rankingBackups: [],
 };
 
+const normalizarTexto = (txt = "") =>
+  String(txt)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const horaAMinutos = (hora = "00:00") => {
+  const [h, m] = String(hora).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+const formatearFecha = (fechaStr) => {
+  if (!fechaStr) return "";
+  const [y, m, d] = String(fechaStr).split("-");
+  if (!y || !m || !d) return fechaStr;
+  return `${d}/${m}/${y}`;
+};
+
+function Instagram({ className = "w-4 h-4" }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [vista, setVista] = useState("public");
@@ -126,6 +166,22 @@ export default function App() {
   const [feedbackList, setFeedbackList] = useState([]);
   const [auditData, setAuditData] = useState(EMPTY_AUDIT);
 
+  const limpiarEstadoPrivado = useCallback(() => {
+    setMachines([]);
+    setClasses([]);
+    setRoutines([]);
+    setRanking([]);
+    setPosts([]);
+    setMessages([]);
+    setStaffUsers([]);
+    setProducts([]);
+    setTransactions([]);
+    setStaffChatMessages([]);
+    setChallengesData({});
+    setFeedbackList([]);
+    setAuditData(EMPTY_AUDIT);
+  }, []);
+
   const notificar = useCallback((msg) => {
     setToast(msg);
     setTimeout(() => {
@@ -158,7 +214,7 @@ export default function App() {
       const usaRutinas = ["client", "trainer", "employee"].includes(role);
       const usaPosts = role !== "superadmin";
       const usaRanking = role === "client";
-      const usaDesafios = ["client", "admin"].includes(role);
+      const usaDesafios = ["client", "admin", "employee"].includes(role);
       const usaProductos = ["client", "employee", "admin"].includes(role);
       const usaStaff = [
         "admin",
@@ -292,10 +348,10 @@ export default function App() {
     } else {
       localStorage.removeItem("cg_token");
       setUser(null);
-      setAuditData(EMPTY_AUDIT);
+      limpiarEstadoPrivado();
       setVista("public");
     }
-  }, [cargarPortadaPublica, cargarDatosPrivados]);
+  }, [cargarPortadaPublica, cargarDatosPrivados, limpiarEstadoPrivado]);
 
   useEffect(() => {
     const iniciar = async () => {
@@ -322,6 +378,7 @@ export default function App() {
   }, [cargarPortadaPublica, cargarDatosPrivados]);
 
   const handleLoginSuccess = async (usuarioLogueado) => {
+    limpiarEstadoPrivado();
     setUser(usuarioLogueado);
     setVista("panel");
     await cargarDatosPrivados(usuarioLogueado, publicClasses);
@@ -331,7 +388,7 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem("cg_token");
     setUser(null);
-    setAuditData(EMPTY_AUDIT);
+    limpiarEstadoPrivado();
     setVista("public");
     notificar("Sesión cerrada");
   };
@@ -364,12 +421,56 @@ export default function App() {
   const hoursWeekdays = siteConfig?.hoursWeekdays || "06:00 a 00:00 hs";
   const hoursSaturday = siteConfig?.hoursSaturday || "09:00 a 21:00 hs";
   const logoUrl = siteConfig?.logoUrl || "/logo-cg.png";
+  const instagramUrl = String(siteConfig?.instagramUrl || "").trim();
+  const whatsappLimpio = String(siteConfig?.whatsappNumber || "").replace(
+    /\D/g,
+    "",
+  );
+  const whatsappHref = whatsappLimpio
+    ? `https://wa.me/${whatsappLimpio.startsWith("54") ? whatsappLimpio : `549${whatsappLimpio}`}`
+    : "";
   const plans =
     Array.isArray(siteConfig?.plans) && siteConfig.plans.length > 0
       ? siteConfig.plans
       : PLANES_DEFAULT;
-  const publicNotices = siteConfig?.publicNotices || [];
-  const clasesUnificadas = publicClasses.length > 0 ? publicClasses : classes;
+
+  const publicNotices = [
+    ...(siteConfig?.announcementBanner?.active &&
+    siteConfig?.announcementBanner?.title
+      ? [
+          {
+            _id: "legacy-banner",
+            type: siteConfig.announcementBanner.type || "lime",
+            badge: siteConfig.announcementBanner.badge,
+            title: siteConfig.announcementBanner.title,
+            subtitle: siteConfig.announcementBanner.subtitle,
+            price: "",
+            eventDate: "",
+            eventTime: "",
+          },
+        ]
+      : []),
+    ...(siteConfig?.specialClassPromo?.active &&
+    siteConfig?.specialClassPromo?.title
+      ? [
+          {
+            _id: "legacy-promo",
+            type: "amber",
+            badge: "Clase Especial",
+            title: siteConfig.specialClassPromo.title,
+            subtitle: siteConfig.specialClassPromo.schedule,
+            price: siteConfig.specialClassPromo.price,
+            eventDate: "",
+            eventTime: "",
+          },
+        ]
+      : []),
+    ...(siteConfig?.publicNotices || []),
+  ];
+
+  // Portada pública usa publicClasses; paneles autenticados priorizan classes (con dateBookings)
+  const clasesPublicas = publicClasses.length > 0 ? publicClasses : classes;
+  const clasesPanel = classes.length > 0 ? classes : publicClasses;
 
   if (cargando) {
     return (
@@ -387,7 +488,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-lime-400 text-zinc-950 font-black text-xs px-4 py-3 rounded-2xl shadow-2xl border border-lime-300">
+        <div className="fixed bottom-5 right-5 z-[70] bg-lime-400 text-zinc-950 font-black text-xs px-4 py-3 rounded-2xl shadow-2xl border border-lime-300">
           {toast}
         </div>
       )}
@@ -431,6 +532,29 @@ export default function App() {
           </button>
 
           <div className="flex items-center gap-2">
+            {instagramUrl && (
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Instagram CG Center Gym"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-pink-400 transition"
+              >
+                <Instagram className="w-4 h-4" />
+              </a>
+            )}
+            {whatsappHref && (
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="WhatsApp CG Center Gym"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-emerald-400 transition"
+              >
+                <MessageCircle className="w-4 h-4" />
+              </a>
+            )}
+
             <button
               type="button"
               onClick={() => setLightMode((prev) => !prev)}
@@ -452,7 +576,7 @@ export default function App() {
               )}
             </button>
 
-            <InstallAppButton />
+            <InstallAppButton logoUrl={logoUrl} />
 
             {user ? (
               <>
@@ -531,7 +655,9 @@ export default function App() {
                     )}
                     {(notice.eventDate || notice.eventTime) && (
                       <div className="text-[11px] text-zinc-300 pt-1 font-semibold">
-                        {notice.eventDate ? `Fecha: ${notice.eventDate} ` : ""}
+                        {notice.eventDate
+                          ? `Fecha: ${formatearFecha(notice.eventDate)} `
+                          : ""}
                         {notice.eventTime ? `· ${notice.eventTime} hs` : ""}
                       </div>
                     )}
@@ -643,6 +769,22 @@ export default function App() {
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
+
+                  <div className="absolute bottom-3.5 right-4 z-20 flex items-center gap-1.5">
+                    {gallery.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSlideIndex(idx)}
+                        aria-label={`Foto ${idx + 1}`}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          idx === safeIndex
+                            ? "w-6 bg-lime-400"
+                            : "w-2 bg-white/50 hover:bg-white/80"
+                        }`}
+                      />
+                    ))}
+                  </div>
                 </>
               )}
             </div>
@@ -686,7 +828,7 @@ export default function App() {
             </section>
           )}
 
-          {clasesUnificadas.length > 0 && (
+          {clasesPublicas.length > 0 && (
             <section className="space-y-4">
               <div>
                 <h2 className="text-2xl font-black text-white flex items-center gap-2">
@@ -699,21 +841,14 @@ export default function App() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
                 {DIAS_GRILLA.map((dia) => {
-                  const normalizar = (txt = "") =>
-                    txt
-                      .normalize("NFD")
-                      .replace(/[\u0300-\u036f]/g, "")
-                      .toLowerCase();
-
-                  const aMinutos = (hora = "00:00") => {
-                    const [h, m] = hora.split(":").map(Number);
-                    return (h || 0) * 60 + (m || 0);
-                  };
-
-                  const clasesDelDia = clasesUnificadas
-                    .filter((c) => normalizar(c.dayOfWeek) === normalizar(dia))
+                  const clasesDelDia = clasesPublicas
+                    .filter(
+                      (c) =>
+                        normalizarTexto(c.dayOfWeek) === normalizarTexto(dia),
+                    )
                     .sort(
-                      (a, b) => aMinutos(a.startTime) - aMinutos(b.startTime),
+                      (a, b) =>
+                        horaAMinutos(a.startTime) - horaAMinutos(b.startTime),
                     );
 
                   return (
@@ -777,7 +912,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={clasesUnificadas}
+              classes={clasesPanel}
               routines={routines}
               ranking={ranking}
               posts={posts}
@@ -794,7 +929,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={clasesUnificadas}
+              classes={clasesPanel}
               routines={routines}
               staffUsers={staffUsers}
               posts={posts}
@@ -810,8 +945,12 @@ export default function App() {
             <EmployeeView
               user={user}
               siteConfig={siteConfig}
+              hasActiveChallenge={Boolean(
+                challengesData?.hasActiveChallenge ||
+                siteConfig?.hasActiveChallenge,
+              )}
               machines={machines}
-              classes={clasesUnificadas}
+              classes={clasesPanel}
               routines={routines}
               staffUsers={staffUsers}
               products={products}
@@ -828,7 +967,7 @@ export default function App() {
               user={user}
               siteConfig={siteConfig}
               machines={machines}
-              classes={clasesUnificadas}
+              classes={clasesPanel}
               staffUsers={staffUsers}
               posts={posts}
               staffChatMessages={staffChatMessages}
@@ -842,7 +981,7 @@ export default function App() {
             <AdminView
               user={user}
               siteConfig={siteConfig}
-              classes={clasesUnificadas}
+              classes={clasesPanel}
               staffUsers={staffUsers}
               products={products}
               transactions={transactions}
@@ -869,9 +1008,13 @@ export default function App() {
         </main>
       )}
 
-      <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-500">
-        <Dumbbell className="w-4 h-4 inline mr-1 text-lime-400" />
-        CG Center Gym · {address}
+      <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-500 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4">
+        <span className="inline-flex items-center gap-1">
+          <Dumbbell className="w-4 h-4 text-lime-400" />
+          CG Center Gym · {address}
+        </span>
+        <span className="hidden sm:inline text-zinc-700">|</span>
+        <TermsModal />
       </footer>
     </div>
   );

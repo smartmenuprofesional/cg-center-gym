@@ -3,7 +3,8 @@ const multer = require("multer");
 const Routine = require("../models/Routine");
 const User = require("../models/User");
 const Message = require("../models/Message");
-const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
+const Machine = require("../models/Machine");
+const { protect } = require("../middlewares/authMiddleware");
 const { cloudinary, subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
@@ -12,7 +13,11 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-// GET /api/routines -> Trae rutinas del socio logueado (o de un cliente si consulta profe/admin)
+const tienePermisoRutinasStaff = (user) =>
+  ["admin", "superadmin"].includes(user.role) ||
+  user.permissions?.canCreateRoutines === true;
+
+// GET /api/routines -> Trae rutinas del socio logueado (o de un cliente si consulta staff)
 router.get("/", protect, async (req, res) => {
   try {
     const filtro = { isActive: true };
@@ -35,15 +40,12 @@ router.get("/", protect, async (req, res) => {
   }
 });
 
-// POST /api/routines -> Crear rutina (Profe/Admin para un alumno, o Cliente para sí mismo)
+// POST /api/routines -> Crear rutina (Cliente para sí mismo, o Staff autorizado para un socio)
 router.post("/", protect, async (req, res) => {
   try {
     const { title, clientId, exercises } = req.body;
-
-    const puedeArmar =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.role === "client" ||
-      req.user.permissions?.canCreateRoutines === true;
+    const esCliente = req.user.role === "client";
+    const puedeArmar = esCliente || tienePermisoRutinasStaff(req.user);
 
     if (!puedeArmar) {
       return res.status(403).json({
@@ -52,10 +54,11 @@ router.post("/", protect, async (req, res) => {
       });
     }
 
-    const destinoCliente = req.user.role === "client" ? req.user._id : clientId;
+    const destinoCliente = esCliente ? req.user._id : clientId;
 
     if (
       !title ||
+      !String(title).trim() ||
       !destinoCliente ||
       !Array.isArray(exercises) ||
       exercises.length === 0
@@ -65,15 +68,27 @@ router.post("/", protect, async (req, res) => {
         .json({ error: "Título y al menos un ejercicio son obligatorios." });
     }
 
+    if (!esCliente) {
+      const socioExiste = await User.findOne({
+        _id: destinoCliente,
+        role: "client",
+        isDeleted: { $ne: true },
+      }).select("_id");
+
+      if (!socioExiste) {
+        return res.status(404).json({ error: "Socio no encontrado." });
+      }
+    }
+
     const rutina = await Routine.create({
-      title,
+      title: String(title).trim(),
       client: destinoCliente,
-      trainer: req.user.role === "client" ? null : req.user._id,
+      trainer: esCliente ? null : req.user._id,
       exercises,
     });
 
-    // Si un profesor le arma la rutina, queda vinculado como su trainer de referencia
-    if (req.user.role !== "client") {
+    // Si alguien del staff autorizado arma la rutina, queda vinculado como trainer de referencia
+    if (!esCliente) {
       await User.findByIdAndUpdate(destinoCliente, {
         $set: { assignedTrainer: req.user._id },
       });
@@ -144,7 +159,7 @@ router.post("/request", protect, async (req, res) => {
   }
 });
 
-// PUT /api/routines/:id -> Editar título o ejercicios de una rutina existente
+// PUT /api/routines/:id -> Editar título o ejercicios (socio dueño o staff con permiso)
 router.put("/:id", protect, async (req, res) => {
   try {
     const routine = await Routine.findById(req.params.id);
@@ -153,11 +168,7 @@ router.put("/:id", protect, async (req, res) => {
     }
 
     const esDuenio = String(routine.client) === String(req.user._id);
-    const esStaffAutorizado =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canCreateRoutines === true;
-
-    if (!esDuenio && !esStaffAutorizado) {
+    if (!esDuenio && !tienePermisoRutinasStaff(req.user)) {
       return res
         .status(403)
         .json({ error: "No tenés permiso para editar esta rutina." });
@@ -184,20 +195,16 @@ router.put("/:id", protect, async (req, res) => {
   }
 });
 
-// DELETE /api/routines/:id -> Eliminar rutina (Socio dueño o Profesor/Admin)
+// DELETE /api/routines/:id -> Eliminar rutina (socio dueño o staff con permiso)
 router.delete("/:id", protect, async (req, res) => {
   try {
     const routine = await Routine.findById(req.params.id);
-    if (!routine) {
+    if (!routine || !routine.isActive) {
       return res.status(404).json({ error: "Rutina no encontrada." });
     }
 
     const esDuenio = String(routine.client) === String(req.user._id);
-    const esStaffAutorizado =
-      ["admin", "superadmin"].includes(req.user.role) ||
-      req.user.permissions?.canCreateRoutines === true;
-
-    if (!esDuenio && !esStaffAutorizado) {
+    if (!esDuenio && !tienePermisoRutinasStaff(req.user)) {
       return res
         .status(403)
         .json({ error: "No tenés permiso para eliminar esta rutina." });
@@ -217,8 +224,15 @@ router.delete("/:id", protect, async (req, res) => {
 router.put("/:id/exercises/:exerciseId/toggle", protect, async (req, res) => {
   try {
     const routine = await Routine.findById(req.params.id);
-    if (!routine) {
+    if (!routine || !routine.isActive) {
       return res.status(404).json({ error: "Rutina no encontrada." });
+    }
+
+    const esDuenio = String(routine.client) === String(req.user._id);
+    if (!esDuenio && !tienePermisoRutinasStaff(req.user)) {
+      return res
+        .status(403)
+        .json({ error: "No tenés permiso para modificar esta rutina." });
     }
 
     const ejercicio = routine.exercises.id(req.params.exerciseId);
@@ -236,14 +250,19 @@ router.put("/:id/exercises/:exerciseId/toggle", protect, async (req, res) => {
   }
 });
 
-// POST /api/routines/:id/exercises/:exerciseId/image -> Subir foto de máquina a Cloudinary
+// POST /api/routines/:id/exercises/:exerciseId/image -> Subir foto puntual a un ejercicio de una rutina
 router.post(
   "/:id/exercises/:exerciseId/image",
   protect,
-  authorizeRoles("trainer", "admin", "superadmin"),
   upload.single("imagen"),
   async (req, res) => {
     try {
+      if (!tienePermisoRutinasStaff(req.user)) {
+        return res.status(403).json({
+          error: "No tenés permiso habilitado para editar fotos de rutinas.",
+        });
+      }
+
       if (!req.file) {
         return res
           .status(400)
@@ -251,7 +270,7 @@ router.post(
       }
 
       const routine = await Routine.findById(req.params.id);
-      if (!routine) {
+      if (!routine || !routine.isActive) {
         return res.status(404).json({ error: "Rutina no encontrada." });
       }
 
@@ -260,8 +279,16 @@ router.post(
         return res.status(404).json({ error: "Ejercicio no encontrado." });
       }
 
+      // No destruir la imagen en Cloudinary si pertenece al catálogo global de máquinas
       if (ejercicio.machineImage && ejercicio.machineImage.public_id) {
-        await cloudinary.uploader.destroy(ejercicio.machineImage.public_id);
+        const esFotoDeCatalogo = await Machine.exists({
+          "image.public_id": ejercicio.machineImage.public_id,
+        });
+        if (!esFotoDeCatalogo) {
+          await cloudinary.uploader
+            .destroy(ejercicio.machineImage.public_id)
+            .catch(() => {});
+        }
       }
 
       const resultado = await subirImagenCloudinary(

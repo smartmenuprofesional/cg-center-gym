@@ -14,14 +14,41 @@ const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
 const { cloudinary, subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const esMimeImagen = (file.mimetype || "").startsWith("image/");
+    const esExtImagen = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(
+      file.originalname || "",
+    );
+    if (esMimeImagen || esExtImagen) {
+      return cb(null, true);
+    }
+    return cb(new Error("Solo se permiten archivos de imagen."));
+  },
 });
 
 const normalizarDni = (valor) => String(valor || "").replace(/\D/g, "");
 
-const sumarPuntosGlobales = (userDoc, pts) => {
+const esServicioItem = (item) =>
+  item?.itemType === "service" || item?.category === "servicios";
+
+const puedeGestionarCatalogo = (user) =>
+  ["admin", "superadmin"].includes(user.role) ||
+  user.permissions?.canManageStock === true;
+
+const obtenerFechaHoyAR = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+const sumarPuntosSegunEstado = (userDoc, pts, reglas) => {
+  if (!pts || pts <= 0) return;
   if (!userDoc.points) {
     userDoc.points = {
       weekly: 0,
@@ -31,21 +58,46 @@ const sumarPuntosGlobales = (userDoc, pts) => {
       total: 0,
     };
   }
-  userDoc.points.weekly = (userDoc.points.weekly || 0) + pts;
-  userDoc.points.monthly = (userDoc.points.monthly || 0) + pts;
-  userDoc.points.annual = (userDoc.points.annual || 0) + pts;
+  if (reglas.hasActiveWeekly) {
+    userDoc.points.weekly = (userDoc.points.weekly || 0) + pts;
+  }
+  if (reglas.hasActiveMonthly) {
+    userDoc.points.monthly = (userDoc.points.monthly || 0) + pts;
+  }
+  if (reglas.annualRankingStarted) {
+    userDoc.points.annual = (userDoc.points.annual || 0) + pts;
+  }
   userDoc.points.redeemable = (userDoc.points.redeemable || 0) + pts;
   userDoc.points.total = (userDoc.points.total || 0) + pts;
 };
 
-const puedeGestionarCatalogo = (user) =>
-  ["admin", "superadmin"].includes(user.role) ||
-  Boolean(user.permissions?.canManageStock || user.permissions?.canGivePoints);
-
 const obtenerReglasPuntos = async () => {
-  const config = await SiteConfig.findOne({ key: "main" }).lean();
+  const ahora = new Date();
+  const [config, activeWeeklyCount, activeMonthlyCount] = await Promise.all([
+    SiteConfig.findOne({ key: "main" }).lean(),
+    Challenge.countDocuments({
+      period: "weekly",
+      status: "active",
+      endDate: { $gt: ahora },
+    }),
+    Challenge.countDocuments({
+      period: "monthly",
+      status: "active",
+      endDate: { $gt: ahora },
+    }),
+  ]);
+
+  const annualRankingStarted = Boolean(config?.annualRankingStarted);
+  const hasActiveWeekly = activeWeeklyCount > 0;
+  const hasActiveMonthly = activeMonthlyCount > 0;
+  const hasActiveChallenge = hasActiveWeekly || hasActiveMonthly;
+
   return {
-    annualRankingStarted: Boolean(config?.annualRankingStarted),
+    annualRankingStarted,
+    hasActiveWeekly,
+    hasActiveMonthly,
+    hasActiveChallenge,
+    pointsEnabled: annualRankingStarted || hasActiveChallenge,
     onTimeRenewal: config?.pointsConfig?.onTimeRenewal ?? 100,
     googleReview: config?.pointsConfig?.googleReview ?? 50,
     igStory: config?.pointsConfig?.igStory ?? 10,
@@ -142,7 +194,39 @@ const calcularRankingDesafio = async (challengeDoc) => {
     .filter(Boolean);
 };
 
-// Cierra automáticamente los desafíos semanales o mensuales cuya fecha límite ya pasó
+const asignarGanadoresDesafio = (challengeDoc, tabla) => {
+  const ahora = new Date();
+  const premiosBase =
+    Array.isArray(challengeDoc.prizes) && challengeDoc.prizes.length > 0
+      ? [...challengeDoc.prizes].sort((a, b) => a.rank - b.rank)
+      : [{ rank: 1, prize: challengeDoc.prize }];
+
+  const winners = premiosBase.map((p, idx) => {
+    const rank = Number(p.rank) || idx + 1;
+    const candidato = tabla[rank - 1] || null;
+    const tienePuntos = candidato && candidato.points > 0;
+    return {
+      rank,
+      user: tienePuntos ? candidato._id : null,
+      name: tienePuntos ? candidato.name : "Sin participantes",
+      points: tienePuntos ? candidato.points : 0,
+      prize: p.prize || "",
+      closedAt: ahora,
+    };
+  });
+
+  const primero = winners[0] || null;
+  challengeDoc.status = "completed";
+  challengeDoc.winners = winners;
+  challengeDoc.winner = {
+    user: primero?.user || null,
+    name: primero?.name || "Sin participantes",
+    points: primero?.points || 0,
+    closedAt: ahora,
+  };
+  return winners;
+};
+
 const cerrarDesafiosVencidosAutomatico = async () => {
   const vencidos = await Challenge.find({
     status: "active",
@@ -151,16 +235,7 @@ const cerrarDesafiosVencidosAutomatico = async () => {
 
   for (const ch of vencidos) {
     const tabla = await calcularRankingDesafio(ch);
-    const lider = tabla[0] || null;
-    const puntosGanador = lider ? lider.points : 0;
-
-    ch.status = "completed";
-    ch.winner = {
-      user: lider?._id || null,
-      name: lider?.name || "Sin participantes",
-      points: puntosGanador,
-      closedAt: new Date(),
-    };
+    asignarGanadoresDesafio(ch, tabla);
     await ch.save();
   }
 };
@@ -431,6 +506,18 @@ router.post(
           .json({ error: "Nombre, correo y rol son obligatorios." });
       }
 
+      if (!password || String(password).trim().length < 4) {
+        return res.status(400).json({
+          error: "La contraseña inicial debe tener al menos 4 caracteres.",
+        });
+      }
+
+      if (role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "No tenés permiso para crear cuentas superadmin." });
+      }
+
       const existe = await User.findOne({ email: email.toLowerCase() });
       if (existe) {
         return res
@@ -439,7 +526,7 @@ router.post(
       }
 
       const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash(password || "123456", salt);
+      const passwordHash = await bcrypt.hash(String(password).trim(), salt);
 
       const nuevo = await User.create({
         name,
@@ -463,7 +550,10 @@ router.post(
         },
       });
 
-      res.status(201).json({ ok: true, user: nuevo });
+      const safe = nuevo.toObject();
+      delete safe.password;
+
+      res.status(201).json({ ok: true, user: safe });
     } catch (error) {
       res
         .status(500)
@@ -478,7 +568,23 @@ router.put(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      const target = await User.findById(req.params.id).select("role");
+      if (!target) {
+        return res.status(404).json({ error: "Integrante no encontrado." });
+      }
+      if (target.role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "No podés modificar una cuenta superadmin." });
+      }
+
       const { name, role, positionTitle, permissions, workSchedule } = req.body;
+      if (role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "No podés asignar el rol superadmin." });
+      }
+
       const update = {};
       if (name !== undefined) update.name = name;
       if (role !== undefined) update.role = role;
@@ -548,6 +654,12 @@ router.put(
       if (!staff) {
         return res.status(404).json({ error: "Integrante no encontrado." });
       }
+      if (staff.role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "No podés modificar la clave de un superadmin." });
+      }
+
       const salt = await bcrypt.genSalt(10);
       staff.password = await bcrypt.hash(String(newPassword).trim(), salt);
       await staff.save();
@@ -568,6 +680,15 @@ router.delete(
         return res.status(400).json({
           error: "No podés eliminar la cuenta principal de Administración.",
         });
+      }
+      const target = await User.findById(req.params.id).select("role");
+      if (!target) {
+        return res.status(404).json({ error: "Integrante no encontrado." });
+      }
+      if (target.role === "superadmin" && req.user.role !== "superadmin") {
+        return res
+          .status(403)
+          .json({ error: "No podés eliminar una cuenta superadmin." });
       }
       await User.findByIdAndDelete(req.params.id);
       res.json({ ok: true });
@@ -902,7 +1023,7 @@ router.get(
       XLSX.utils.book_append_sheet(wb, ws, "Respaldo Socios CG");
       const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 
-      const fechaStr = new Date().toISOString().slice(0, 10);
+      const fechaStr = obtenerFechaHoyAR();
       res.setHeader(
         "Content-Type",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -984,16 +1105,16 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
     }
 
     const reglas = await obtenerReglasPuntos();
-    if (!reglas.annualRankingStarted) {
+    if (!reglas.pointsEnabled) {
       return res.status(400).json({
         error:
-          "El Ranking Anual aún no inició. Administración debe dar el OK para comenzar a sumar puntos.",
+          "No hay un desafío ni el Ranking Anual activos. Iniciá uno primero para sumar puntos.",
       });
     }
 
     const { promoType } = req.body;
     const client = await User.findById(req.params.id);
-    if (!client || client.isDeleted) {
+    if (!client || client.role !== "client" || client.isDeleted) {
       return res.status(404).json({ error: "Socio no encontrado." });
     }
 
@@ -1001,7 +1122,7 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
       client.promoTracking = { googleReviewClaimed: false, igStoryDates: [] };
     }
 
-    const hoyStr = new Date().toISOString().slice(0, 10);
+    const hoyStr = obtenerFechaHoyAR();
     let pts = 0;
     let desc = "";
 
@@ -1014,7 +1135,6 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
           .status(400)
           .json({ error: "Este socio ya sumó puntos por Historia IG hoy." });
       }
-      client.promoTracking.igStoryDates.push(hoyStr);
       pts = reglas.igStory;
       desc = `Bono Historia Instagram (+${pts} pts)`;
     } else if (promoType === "google_review") {
@@ -1023,14 +1143,25 @@ router.post("/clients/:id/promo", protect, async (req, res) => {
           .status(400)
           .json({ error: "Este socio ya reclamó el bono por Reseña Google." });
       }
-      client.promoTracking.googleReviewClaimed = true;
       pts = reglas.googleReview;
       desc = `Bono Reseña Google (+${pts} pts)`;
     } else {
       return res.status(400).json({ error: "Tipo de bonificación inválida." });
     }
 
-    sumarPuntosGlobales(client, pts);
+    if (!pts || pts <= 0) {
+      return res.status(400).json({
+        error: "Esta actividad tiene 0 pts configurados y no suma puntos.",
+      });
+    }
+
+    if (promoType === "ig_story") {
+      client.promoTracking.igStoryDates.push(hoyStr);
+    } else if (promoType === "google_review") {
+      client.promoTracking.googleReviewClaimed = true;
+    }
+
+    sumarPuntosSegunEstado(client, pts, reglas);
     await client.save();
 
     await Transaction.create({
@@ -1055,7 +1186,12 @@ router.post(
   async (req, res) => {
     try {
       const client = await User.findById(req.params.id);
-      if (!client || !client.dni || client.isDeleted) {
+      if (
+        !client ||
+        client.role !== "client" ||
+        !client.dni ||
+        client.isDeleted
+      ) {
         return res
           .status(404)
           .json({ error: "Socio sin DNI registrado para blanquear." });
@@ -1177,10 +1313,10 @@ router.get("/products", protect, async (req, res) => {
         itemType: p.itemType || "product",
         category: p.category,
         price: p.price,
-        pointsAwarded: p.pointsAwarded,
-        isRedeemable: p.isRedeemable,
-        redeemCostPoints: p.redeemCostPoints,
-        isAvailable: (p.stock ?? 0) > 0,
+        pointsAwarded: esServicioItem(p) ? 0 : p.pointsAwarded,
+        isRedeemable: esServicioItem(p) ? false : p.isRedeemable,
+        redeemCostPoints: esServicioItem(p) ? 0 : p.redeemCostPoints,
+        isAvailable: esServicioItem(p) ? true : (p.stock ?? 0) > 0,
       }));
       return res.json({ ok: true, products: publicList });
     }
@@ -1220,7 +1356,11 @@ router.post("/products", protect, async (req, res) => {
       name: name.trim(),
       itemType: esServicio ? "service" : "product",
       category: esServicio ? "servicios" : category || "suplementos",
-      stock: stock !== undefined ? Math.max(0, Number(stock)) : 1,
+      stock: esServicio
+        ? 0
+        : stock !== undefined
+          ? Math.max(0, Number(stock))
+          : 1,
       price: Math.max(0, Number(price) || 0),
       pointsAwarded: esServicio ? 0 : Math.max(0, Number(pointsAwarded) || 0),
       isRedeemable: esServicio ? false : Boolean(isRedeemable),
@@ -1244,15 +1384,15 @@ router.put("/products/:id", protect, async (req, res) => {
       });
     }
 
-    const product = await Product.findById(req.params.id);
+    const [product, reglas] = await Promise.all([
+      Product.findById(req.params.id),
+      obtenerReglasPuntos(),
+    ]);
     if (!product) {
       return res.status(404).json({ error: "Ítem no encontrado." });
     }
 
-    const desafioActivo = await Challenge.findOne({
-      status: "active",
-      endDate: { $gt: new Date() },
-    });
+    const bloquearPuntos = reglas.pointsEnabled;
 
     if (req.body.name !== undefined && req.body.name.trim()) {
       product.name = req.body.name.trim();
@@ -1264,30 +1404,39 @@ router.put("/products/:id", protect, async (req, res) => {
     if (req.body.category !== undefined) {
       product.category = req.body.category;
     }
-    if (req.body.stock !== undefined) {
-      product.stock = Math.max(0, Number(req.body.stock));
-    }
     if (req.body.price !== undefined) {
       product.price = Math.max(0, Number(req.body.price));
     }
-    if (req.body.isRedeemable !== undefined) {
-      product.isRedeemable = Boolean(req.body.isRedeemable);
-    }
 
-    if (!desafioActivo) {
-      if (req.body.pointsAwarded !== undefined) {
-        product.pointsAwarded = Math.max(0, Number(req.body.pointsAwarded));
+    if (esServicioItem(product)) {
+      product.itemType = "service";
+      product.category = "servicios";
+      product.stock = 0;
+      product.pointsAwarded = 0;
+      product.isRedeemable = false;
+      product.redeemCostPoints = 0;
+    } else {
+      if (req.body.stock !== undefined) {
+        product.stock = Math.max(0, Number(req.body.stock));
       }
-      if (req.body.redeemCostPoints !== undefined) {
-        product.redeemCostPoints = Math.max(
-          0,
-          Number(req.body.redeemCostPoints),
-        );
+      if (req.body.isRedeemable !== undefined) {
+        product.isRedeemable = Boolean(req.body.isRedeemable);
+      }
+      if (!bloquearPuntos) {
+        if (req.body.pointsAwarded !== undefined) {
+          product.pointsAwarded = Math.max(0, Number(req.body.pointsAwarded));
+        }
+        if (req.body.redeemCostPoints !== undefined) {
+          product.redeemCostPoints = Math.max(
+            0,
+            Number(req.body.redeemCostPoints),
+          );
+        }
       }
     }
 
     await product.save();
-    res.json({ ok: true, product, pointsLocked: Boolean(desafioActivo) });
+    res.json({ ok: true, product, pointsLocked: bloquearPuntos });
   } catch (error) {
     res.status(500).json({ error: "No se pudo actualizar el ítem." });
   }
@@ -1335,11 +1484,17 @@ router.post("/transactions", protect, async (req, res) => {
         .json({ error: "Cliente o producto no encontrado." });
     }
 
+    const esServicio = esServicioItem(product);
+
     if (mode === "redeem") {
-      if (!product.isRedeemable || product.redeemCostPoints <= 0) {
+      if (
+        esServicio ||
+        !product.isRedeemable ||
+        product.redeemCostPoints <= 0
+      ) {
         return res
           .status(400)
-          .json({ error: "Este producto no está habilitado para canje." });
+          .json({ error: "Este ítem no está habilitado para canje." });
       }
       if ((product.stock || 0) < 1) {
         return res
@@ -1347,8 +1502,16 @@ router.post("/transactions", protect, async (req, res) => {
           .json({ error: "Sin stock disponible para canjear este premio." });
       }
 
-      const saldoCanjeable =
-        client.points?.redeemable ?? client.points?.annual ?? 0;
+      if (!client.points) {
+        client.points = {
+          weekly: 0,
+          monthly: 0,
+          annual: 0,
+          redeemable: 0,
+          total: 0,
+        };
+      }
+      const saldoCanjeable = client.points.redeemable || 0;
       if (saldoCanjeable < product.redeemCostPoints) {
         return res.status(400).json({
           error: "El socio no tiene puntos canjeables suficientes.",
@@ -1373,19 +1536,36 @@ router.post("/transactions", protect, async (req, res) => {
       return res.status(201).json({ ok: true, transaction: tx });
     }
 
+    if (esServicio) {
+      const tx = await Transaction.create({
+        type: "product_sale",
+        client: client._id,
+        staff: req.user._id,
+        product: product._id,
+        quantity: qty,
+        description:
+          qty > 1
+            ? `Servicio: ${qty}x ${product.name}`
+            : `Servicio: ${product.name}`,
+        amountARS: (product.price || 0) * qty,
+        pointsDelta: 0,
+      });
+      return res.status(201).json({ ok: true, transaction: tx });
+    }
+
     if ((product.stock || 0) < qty) {
       return res.status(400).json({
         error: `Stock insuficiente para ${product.name} (disponible: ${product.stock || 0}).`,
       });
     }
 
-    const puntosGanados = reglas.annualRankingStarted
+    const puntosGanados = reglas.pointsEnabled
       ? (product.pointsAwarded || 0) * qty
       : 0;
 
     product.stock = Math.max(0, (product.stock || 0) - qty);
     if (puntosGanados > 0) {
-      sumarPuntosGlobales(client, puntosGanados);
+      sumarPuntosSegunEstado(client, puntosGanados, reglas);
     }
     await Promise.all([client.save(), product.save()]);
 
@@ -1405,6 +1585,7 @@ router.post("/transactions", protect, async (req, res) => {
 
     res.status(201).json({ ok: true, transaction: tx });
   } catch (error) {
+    console.error("Error en /transactions:", error);
     res.status(500).json({ error: "Error al registrar la operación." });
   }
 });
@@ -1428,22 +1609,24 @@ const obtenerResumenStockYDia = async (req, res) => {
       })
         .populate("client", "name dni phone")
         .populate("staff", "name")
-        .populate("product", "name category stock")
+        .populate("product", "name category stock itemType")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
 
-    const totalProductos = productosActivos.length;
-    const totalUnidadesStock = productosActivos.reduce(
+    const soloProductos = productosActivos.filter((p) => !esServicioItem(p));
+
+    const totalProductos = soloProductos.length;
+    const totalUnidadesStock = soloProductos.reduce(
       (acc, p) => acc + (p.stock || 0),
       0,
     );
-    const sinStock = productosActivos.filter((p) => (p.stock || 0) === 0);
-    const bajoStock = productosActivos.filter(
+    const sinStock = soloProductos.filter((p) => (p.stock || 0) === 0);
+    const bajoStock = soloProductos.filter(
       (p) => (p.stock || 0) > 0 && (p.stock || 0) <= 5,
     );
 
-    const porCategoria = productosActivos.reduce((acc, p) => {
+    const porCategoria = soloProductos.reduce((acc, p) => {
       const cat = p.category || "suplementos";
       if (!acc[cat]) {
         acc[cat] = { productos: 0, unidades: 0 };
@@ -1653,9 +1836,27 @@ router.post(
 
 router.post("/staff-chat/:id/dismiss-popup", protect, async (req, res) => {
   try {
-    await Message.findByIdAndUpdate(req.params.id, {
-      $set: { popupDismissed: true, clearedByAdmin: true },
-    });
+    const msg = await Message.findById(req.params.id);
+    if (!msg || msg.targetRole !== "direct") {
+      return res.status(404).json({ error: "Aviso no encontrado." });
+    }
+
+    const userIdStr = String(req.user._id);
+    const esAdmin = ["admin", "superadmin"].includes(req.user.role);
+    const esParticipante =
+      String(msg.sender) === userIdStr ||
+      (msg.recipients || []).some((r) => String(r) === userIdStr);
+
+    if (!esAdmin && !esParticipante) {
+      return res
+        .status(403)
+        .json({ error: "Sin permiso para cerrar este aviso." });
+    }
+
+    msg.popupDismissed = true;
+    msg.clearedByAdmin = true;
+    await msg.save();
+
     res.json({ ok: true });
   } catch (error) {
     res.status(500).json({ error: "Error al cerrar el aviso pop-up." });
@@ -1683,7 +1884,6 @@ router.get("/challenges", protect, async (req, res) => {
     const hasActiveChallenge = activeChallenges.length > 0;
     const hace24Hs = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    // Ganadores proclamados en las últimas 24 horas visibles para todos
     const recentWinners = await Challenge.find({
       status: "completed",
       "winner.closedAt": { $gte: hace24Hs },
@@ -1735,8 +1935,15 @@ router.post(
     try {
       await cerrarDesafiosVencidosAutomatico();
 
-      const { title, description, period, prize, endDate, durationDays } =
-        req.body;
+      const {
+        title,
+        description,
+        period,
+        prize,
+        prizes,
+        endDate,
+        durationDays,
+      } = req.body;
       if (!title || !period || !prize || (!endDate && !durationDays)) {
         return res.status(400).json({
           error: "Completá título, período, premio y fecha de cierre.",
@@ -1760,20 +1967,34 @@ router.post(
           Date.now() + Number(durationDays) * 24 * 60 * 60 * 1000,
         );
       } else {
-        fechaCierre = new Date(`${endDate}T23:59:59`);
+        const endDateStr = String(endDate).trim();
+        fechaCierre = /T/.test(endDateStr)
+          ? new Date(endDateStr)
+          : new Date(`${endDateStr}T23:59:59-03:00`);
         if (Number.isNaN(fechaCierre.getTime())) {
-          fechaCierre = new Date(endDate);
+          fechaCierre = new Date(endDateStr);
         }
       }
 
-      const challenge = await Challenge.create({
+      const payload = {
         title: title.trim(),
         description: (description || "").trim(),
         period,
-        prize: prize.trim(),
+        prize: String(prize).trim(),
         endDate: fechaCierre,
         status: "active",
-      });
+      };
+
+      if (Array.isArray(prizes) && prizes.length > 0) {
+        payload.prizes = prizes
+          .filter((p) => p && String(p.prize || "").trim())
+          .map((p, idx) => ({
+            rank: Number(p.rank) || idx + 1,
+            prize: String(p.prize).trim(),
+          }));
+      }
+
+      const challenge = await Challenge.create(payload);
 
       res.status(201).json({ ok: true, challenge });
     } catch (error) {
@@ -1796,25 +2017,17 @@ router.post(
       }
 
       const tablaDesafio = await calcularRankingDesafio(challenge);
-      const lider = tablaDesafio[0] || null;
-      const puntosGanador = lider ? lider.points : 0;
-
-      challenge.status = "completed";
-      challenge.winner = {
-        user: lider?._id || null,
-        name: lider?.name || "Sin participantes",
-        points: puntosGanador,
-        closedAt: new Date(),
-      };
+      const winners = asignarGanadoresDesafio(challenge, tablaDesafio);
       await challenge.save();
 
-      if (lider && puntosGanador > 0) {
+      const lider = winners[0] || null;
+      if (lider?.user && lider.points > 0) {
         await Message.create({
           sender: req.user._id,
           targetRole: "client",
-          recipients: [lider._id],
+          recipients: [lider.user],
           subject: `🏆 ¡Ganaste el desafío: ${challenge.title}!`,
-          body: `¡Felicitaciones ${lider.name}! Saliste #1 con ${puntosGanador} puntos sumados durante el desafío y ganaste: ${challenge.prize}. Pasá por recepción a retirarlo.`,
+          body: `¡Felicitaciones ${lider.name}! Saliste #1 con ${lider.points} puntos sumados durante el desafío y ganaste: ${lider.prize || challenge.prize}. Pasá por recepción a retirarlo.`,
           allowReply: false,
         });
       }
@@ -1941,10 +2154,19 @@ router.post(
           .json({ error: "Seleccioná una imagen y el destino." });
       }
 
+      if (slot === "logoUrl") {
+        const configActual = await SiteConfig.findOne({ key: "main" }).lean();
+        if (configActual?.logoPublicId) {
+          await cloudinary.uploader
+            .destroy(configActual.logoPublicId)
+            .catch(() => {});
+        }
+      }
+
       const subida = await subirImagenCloudinary(req.file.buffer, "branding");
       const updateField =
         slot === "logoUrl"
-          ? { logoUrl: subida.secure_url }
+          ? { logoUrl: subida.secure_url, logoPublicId: subida.public_id }
           : { [`heroPhotos.${slot}`]: subida.secure_url };
 
       const config = await SiteConfig.findOneAndUpdate(
@@ -1982,7 +2204,13 @@ router.post(
         { key: "main" },
         {
           $set: { galleryInitialized: true },
-          $push: { heroGallery: { url: subida.secure_url, caption } },
+          $push: {
+            heroGallery: {
+              url: subida.secure_url,
+              public_id: subida.public_id,
+              caption,
+            },
+          },
         },
         { new: true, upsert: true },
       );
@@ -2002,6 +2230,18 @@ router.delete(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      const configActual = await SiteConfig.findOne({ key: "main" });
+      if (!configActual) {
+        return res.status(404).json({ error: "Configuración no encontrada." });
+      }
+
+      const foto = (configActual.heroGallery || []).find(
+        (f) => String(f._id) === String(req.params.photoId),
+      );
+      if (foto?.public_id) {
+        await cloudinary.uploader.destroy(foto.public_id).catch(() => {});
+      }
+
       const config = await SiteConfig.findOneAndUpdate(
         { key: "main" },
         {
@@ -2092,6 +2332,7 @@ router.post(
       });
 
       config.communityAds = filtrados.sort((a, b) => a.slot - b.slot);
+      config.markModified("communityAds");
       await config.save();
 
       res.json({ ok: true, communityAds: config.communityAds });
@@ -2122,6 +2363,7 @@ router.delete(
       config.communityAds = (config.communityAds || []).filter(
         (ad) => ad.slot !== slot,
       );
+      config.markModified("communityAds");
       await config.save();
 
       res.json({ ok: true, communityAds: config.communityAds });
@@ -2154,6 +2396,7 @@ router.patch(
       }
 
       config.communityAds[idx].linkUrl = (req.body.linkUrl || "").trim();
+      config.markModified("communityAds");
       await config.save();
 
       res.json({ ok: true, communityAds: config.communityAds });

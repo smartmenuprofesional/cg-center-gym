@@ -1,11 +1,12 @@
 const express = require("express");
+const multer = require("multer");
 const SiteConfig = require("../models/SiteConfig");
 const Machine = require("../models/Machine");
+const Routine = require("../models/Routine");
 const ClassSession = require("../models/ClassSession");
 const Product = require("../models/Product");
 const { protect, authorizeRoles } = require("../middlewares/authMiddleware");
-const multer = require("multer");
-const { subirImagenCloudinary } = require("../config/cloudinary");
+const { cloudinary, subirImagenCloudinary } = require("../config/cloudinary");
 
 const router = express.Router();
 const upload = multer({
@@ -134,8 +135,7 @@ router.get("/public", async (req, res) => {
     );
 
     const rawClasses = await ClassSession.find({ isActive: { $ne: false } })
-      .populate("trainer", "name avatarUrl positionTitle")
-      .populate("dateBookings.user", "name dni avatarUrl")
+      .populate("trainer", "name avatar positionTitle")
       .sort({ startTime: 1 });
 
     const classes = ordenarClasesSemanal(rawClasses);
@@ -162,6 +162,8 @@ router.put(
         "address",
         "hoursWeekdays",
         "hoursSaturday",
+        "instagramUrl",
+        "whatsappNumber",
         "plans",
         "announcementBanner",
         "specialClassPromo",
@@ -254,11 +256,14 @@ router.delete(
 );
 
 // =========================================================
-// MÁQUINAS CON FOTO
+// MÁQUINAS Y ELEMENTOS CON FOTO (alta/edición/baja: solo admin y superadmin)
 // =========================================================
 router.get("/machines", protect, async (req, res) => {
   try {
-    const machines = await Machine.find().sort({ muscleGroup: 1, name: 1 });
+    const machines = await Machine.find({ isActive: { $ne: false } }).sort({
+      muscleGroup: 1,
+      name: 1,
+    });
     res.json({ ok: true, machines });
   } catch (error) {
     res.status(500).json({ error: "Error al cargar máquinas." });
@@ -268,28 +273,115 @@ router.get("/machines", protect, async (req, res) => {
 router.post(
   "/machines",
   protect,
-  authorizeRoles("admin", "superadmin", "trainer"),
+  authorizeRoles("admin", "superadmin"),
   upload.single("imagen"),
   async (req, res) => {
     try {
       const { name, muscleGroup, description } = req.body;
-      if (!name || !req.file) {
+      if (!name || !String(name).trim() || !req.file) {
         return res
           .status(400)
           .json({ error: "Nombre y foto de la máquina son obligatorios." });
       }
 
-      const subida = await subirImagenCloudinary(req.file.buffer, "machines");
+      const subida = await subirImagenCloudinary(req.file.buffer, "maquinas");
       const machine = await Machine.create({
-        name: name.trim(),
-        muscleGroup: muscleGroup || "General",
-        description: description || "",
+        name: String(name).trim(),
+        muscleGroup: String(muscleGroup || "General").trim() || "General",
+        description: String(description || "").trim(),
         image: { url: subida.secure_url, public_id: subida.public_id },
       });
 
       res.status(201).json({ ok: true, machine });
     } catch (error) {
+      console.error("Error guardando máquina:", error);
       res.status(500).json({ error: "No se pudo guardar la máquina." });
+    }
+  },
+);
+
+// Editar nombre, grupo muscular, descripción y/o reemplazar foto de una máquina
+router.put(
+  "/machines/:id",
+  protect,
+  authorizeRoles("admin", "superadmin"),
+  upload.single("imagen"),
+  async (req, res) => {
+    try {
+      const machine = await Machine.findById(req.params.id);
+      if (!machine || machine.isActive === false) {
+        return res.status(404).json({ error: "Máquina no encontrada." });
+      }
+
+      const { name, muscleGroup, description } = req.body;
+      if (name !== undefined && String(name).trim()) {
+        machine.name = String(name).trim();
+      }
+      if (muscleGroup !== undefined && String(muscleGroup).trim()) {
+        machine.muscleGroup = String(muscleGroup).trim();
+      }
+      if (description !== undefined) {
+        machine.description = String(description).trim();
+      }
+
+      if (req.file) {
+        const oldPublicId = machine.image?.public_id;
+        const subida = await subirImagenCloudinary(req.file.buffer, "maquinas");
+        machine.image = { url: subida.secure_url, public_id: subida.public_id };
+
+        if (oldPublicId) {
+          const enUsoEnRutina = await Routine.exists({
+            isActive: true,
+            "exercises.machineImage.public_id": oldPublicId,
+          });
+          if (!enUsoEnRutina) {
+            await cloudinary.uploader.destroy(oldPublicId).catch(() => {});
+          }
+        }
+      }
+
+      await machine.save();
+      res.json({ ok: true, machine });
+    } catch (error) {
+      console.error("Error actualizando máquina:", error);
+      res.status(500).json({ error: "No se pudo actualizar la máquina." });
+    }
+  },
+);
+
+// Reporte de estado operativo (dañada / mantenimiento / ok)
+router.put(
+  "/machines/:id/status",
+  protect,
+  authorizeRoles("admin", "superadmin", "employee", "trainer", "maintenance"),
+  async (req, res) => {
+    try {
+      const { status, issueNote } = req.body;
+      const permitidos = ["ok", "damaged", "maintenance"];
+      if (!permitidos.includes(status)) {
+        return res.status(400).json({ error: "Estado inválido." });
+      }
+
+      const machine = await Machine.findByIdAndUpdate(
+        req.params.id,
+        {
+          $set: {
+            status,
+            issueNote: status === "ok" ? "" : String(issueNote || "").trim(),
+          },
+        },
+        { new: true },
+      );
+
+      if (!machine) {
+        return res.status(404).json({ error: "Máquina no encontrada." });
+      }
+
+      res.json({ ok: true, machine });
+    } catch (error) {
+      res
+        .status(500)
+        .json({ error: "Error al actualizar estado de la máquina." });
     }
   },
 );
@@ -297,9 +389,27 @@ router.post(
 router.delete(
   "/machines/:id",
   protect,
-  authorizeRoles("admin", "superadmin", "trainer"),
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      const machine = await Machine.findById(req.params.id);
+      if (!machine) {
+        return res.status(404).json({ error: "Máquina no encontrada." });
+      }
+
+      // Evita dejar miniaturas rotas en rutinas activas que ya copiaron esa foto
+      if (machine.image?.public_id) {
+        const enUsoEnRutina = await Routine.exists({
+          isActive: true,
+          "exercises.machineImage.public_id": machine.image.public_id,
+        });
+        if (!enUsoEnRutina) {
+          await cloudinary.uploader
+            .destroy(machine.image.public_id)
+            .catch(() => {});
+        }
+      }
+
       await Machine.findByIdAndDelete(req.params.id);
       res.json({ ok: true });
     } catch (error) {

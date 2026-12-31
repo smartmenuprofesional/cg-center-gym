@@ -198,6 +198,9 @@ export default function ClientView({
   }, [messages]);
 
   const rankingIniciado = Boolean(siteConfig?.annualRankingStarted);
+  const hayDesafioActivo = Boolean(challengesData?.hasActiveChallenge);
+  const puntosActivos = rankingIniciado || hayDesafioActivo;
+
   const annualChallengeTitle = siteConfig?.annualChallengeTitle || "";
   const annualChallengePrize = siteConfig?.annualChallengePrize || "";
   const annualChallengeEndDate = siteConfig?.annualChallengeEndDate || "";
@@ -206,7 +209,11 @@ export default function ClientView({
   const pointsCommunityPost = siteConfig?.pointsConfig?.communityPost ?? 20;
 
   const premiosCanjeables = products.filter(
-    (p) => p.isRedeemable && (p.redeemCostPoints || 0) > 0,
+    (p) =>
+      p.itemType !== "service" &&
+      p.category !== "servicios" &&
+      p.isRedeemable &&
+      (p.redeemCostPoints || 0) > 0,
   );
   const productosCatalogo = products.filter(
     (p) => p.itemType !== "service" && p.category !== "servicios",
@@ -394,6 +401,7 @@ export default function ClientView({
     try {
       const { data } = await api.post(`/classes/${cls._id}/book`, {
         date: fecha,
+        dateStr: fecha,
       });
       notificar(data.mensaje || "¡Lugar reservado con éxito!");
       onRefresh();
@@ -415,7 +423,7 @@ export default function ClientView({
     const { clsId, dateStr } = confirmCancel;
     setConfirmCancel(null);
     try {
-      await api.post(`/classes/${clsId}/cancel`, { date: dateStr });
+      await api.post(`/classes/${clsId}/cancel`, { date: dateStr, dateStr });
       notificar("Reserva cancelada");
       onRefresh();
     } catch (err) {
@@ -917,7 +925,10 @@ export default function ClientView({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  onPreviewImage?.(ej.machineImage.url, ej.name)
+                                  onPreviewImage?.({
+                                    url: ej.machineImage.url,
+                                    title: ej.name,
+                                  })
                                 }
                                 className="shrink-0 cursor-pointer"
                               >
@@ -1199,7 +1210,7 @@ export default function ClientView({
                           >
                             {sinCupo
                               ? "Cupo Completo"
-                              : rankingIniciado && pointsClassBooking > 0
+                              : puntosActivos && pointsClassBooking > 0
                                 ? `Reservar Lugar (+${pointsClassBooking} pts)`
                                 : "Reservar Lugar"}
                           </button>
@@ -1223,7 +1234,7 @@ export default function ClientView({
           posts={posts}
           communityAds={siteConfig?.communityAds || []}
           pointsForPost={pointsCommunityPost}
-          annualRankingStarted={rankingIniciado}
+          annualRankingStarted={puntosActivos}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}
           notificar={notificar}
@@ -1467,7 +1478,7 @@ export default function ClientView({
                     <span className="text-base font-black text-lime-400">
                       ${p.price.toLocaleString("es-AR")}
                     </span>
-                    {rankingIniciado && (p.pointsAwarded || 0) > 0 && (
+                    {puntosActivos && (p.pointsAwarded || 0) > 0 && (
                       <span className="text-[11px] bg-lime-400/15 text-lime-300 font-bold px-2 py-0.5 rounded-full">
                         +{p.pointsAwarded} pts
                       </span>

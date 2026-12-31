@@ -175,7 +175,7 @@ export default function AuthModal({ open, onClose, onSuccess }) {
         ) : modo === "login" ? (
           <form
             onSubmit={handleLogin}
-            autoComplete="off"
+            autoComplete="on"
             className="space-y-3.5"
           >
             <div>
@@ -186,7 +186,8 @@ export default function AuthModal({ open, onClose, onSuccess }) {
                 <CreditCard className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
                 <input
                   type="text"
-                  autoComplete="off"
+                  name="username"
+                  autoComplete="username"
                   required
                   placeholder="Ej: 35123456"
                   value={loginForm.identifier}
@@ -206,7 +207,8 @@ export default function AuthModal({ open, onClose, onSuccess }) {
                 <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
                 <input
                   type="password"
-                  autoComplete="new-password"
+                  name="password"
+                  autoComplete="current-password"
                   required
                   placeholder="••••••"
                   value={loginForm.password}
@@ -317,6 +319,7 @@ export default function AuthModal({ open, onClose, onSuccess }) {
                   autoComplete="new-password"
                   required
                   placeholder="Mínimo 4 caracteres"
+                  minLength={4}
                   value={regForm.password}
                   onChange={(e) =>
                     setRegForm({ ...regForm, password: e.target.value })

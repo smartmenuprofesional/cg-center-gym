@@ -48,7 +48,7 @@ export default function CommunityFeedPanel({
   communityAds = [],
   ads = [],
   siteConfig,
-  pointsForPost = 20,
+  pointsForPost,
   annualRankingStarted = false,
   canCreate = true,
   onRefresh,
@@ -564,7 +564,10 @@ export default function CommunityFeedPanel({
                       : `https://${ad.linkUrl}`;
                     window.open(url, "_blank", "noopener,noreferrer");
                   } else if (onPreviewImage) {
-                    onPreviewImage(ad.imageUrl, "Anuncio Patrocinado");
+                    onPreviewImage({
+                      url: ad.imageUrl,
+                      title: "Anuncio Patrocinado",
+                    });
                   }
                 }}
                 className="group relative rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 h-28 sm:h-32 cursor-pointer"
@@ -683,10 +686,10 @@ export default function CommunityFeedPanel({
                   <button
                     type="button"
                     onClick={() =>
-                      onPreviewImage?.(
-                        p.image.url,
-                        `Publicación de ${autorNombre}`,
-                      )
+                      onPreviewImage?.({
+                        url: p.image.url,
+                        title: `Publicación de ${autorNombre}`,
+                      })
                     }
                     className="block w-full text-left cursor-pointer"
                   >

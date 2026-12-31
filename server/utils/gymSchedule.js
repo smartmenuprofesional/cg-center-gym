@@ -16,7 +16,7 @@ function obtenerAhoraTucuman() {
     weekday: "long",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   };
   const partes = new Intl.DateTimeFormat("es-AR", opciones).formatToParts(
     ahora,
@@ -36,7 +36,7 @@ function obtenerAhoraTucuman() {
     sabado: "Sábado",
   };
   const diaNombre = mapaDias[weekdayRaw] || DIAS_ES[ahora.getDay()];
-  const hora = parseInt(getPart("hour") || "0", 10);
+  const hora = parseInt(getPart("hour") || "0", 10) % 24;
   const minuto = parseInt(getPart("minute") || "0", 10);
   const minutosDelDia = hora * 60 + minuto;
   const hhmm = `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
@@ -49,10 +49,10 @@ function obtenerAhoraTucuman() {
   return { diaNombre, minutosDelDia, hhmm, fechaISO };
 }
 
-function aMinutos(hhmm) {
+function aMinutos(hhmm, esFin = false) {
   if (!hhmm || !hhmm.includes(":")) return 0;
   const [h, m] = hhmm.split(":").map((n) => parseInt(n, 10) || 0);
-  if (h === 0 && m === 0) return 24 * 60; // "00:00" como cierre de medianoche
+  if (esFin && h === 0 && m === 0) return 24 * 60; // "00:00" como cierre de medianoche
   return h * 60 + m;
 }
 
@@ -100,13 +100,13 @@ function estaStaffEnTurno(staffUser) {
 
   const sched = staffUser.workSchedule;
   if (!sched || !Array.isArray(sched.days) || sched.days.length === 0) {
-    return true; // Si no tiene restricción cargada, disponible en horario del gym
+    return true;
   }
 
   if (!sched.days.includes(gymStatus.diaNombre)) return false;
 
-  const inicio = aMinutos(sched.startTime || "06:00");
-  const fin = aMinutos(sched.endTime || "23:59");
+  const inicio = aMinutos(sched.startTime || "06:00", false);
+  const fin = aMinutos(sched.endTime || "23:59", true);
   return gymStatus.minutosDelDia >= inicio && gymStatus.minutosDelDia <= fin;
 }
 

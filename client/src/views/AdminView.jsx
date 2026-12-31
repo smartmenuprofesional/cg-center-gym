@@ -305,7 +305,8 @@ export default function AdminView({
   }, [classes]);
 
   const rankingAnualIniciado = Boolean(siteConfig?.annualRankingStarted);
-  const hayDesafioActivo = Boolean(siteConfig?.hasActiveChallenge);
+  const hayDesafioActivo = Boolean(challengesData?.hasActiveChallenge);
+  const bloquearTablaPuntos = hayDesafioActivo || rankingAnualIniciado;
   const activeChallenges = challengesData?.activeChallenges || [];
 
   // Alerta automática si el Desafío Anual llegó a su fecha límite o faltan <= 7 días
@@ -352,6 +353,15 @@ export default function AdminView({
           (c.phone && c.phone.toLowerCase().includes(q)),
       )
     : clientesAprobados.slice(0, 40);
+
+  const prodActivoId = selectedProdId || products[0]?._id || "";
+  const prodActivo = products.find((p) => p._id === prodActivoId) || null;
+  const prodEsCanjeable =
+    Boolean(prodActivo) &&
+    prodActivo.itemType !== "service" &&
+    prodActivo.category !== "servicios" &&
+    Boolean(prodActivo.isRedeemable) &&
+    (prodActivo.redeemCostPoints || 0) > 0;
 
   // =========================================================
   // HANDLERS DE SOCIOS
@@ -1843,13 +1853,17 @@ export default function AdminView({
                           >
                             Venta (+pts)
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOperacionProducto(c, "redeem")}
-                            className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
-                          >
-                            Canjear
-                          </button>
+                          {prodEsCanjeable && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOperacionProducto(c, "redeem")
+                              }
+                              className="bg-zinc-800 text-amber-300 font-bold px-3 py-2 rounded-xl cursor-pointer"
+                            >
+                              Canjear ({prodActivo.redeemCostPoints} pts)
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1980,10 +1994,10 @@ export default function AdminView({
               <h3 className="font-bold text-white text-base">
                 Configuración de Puntos por Actividad
               </h3>
-              {hayDesafioActivo && (
+              {bloquearTablaPuntos && (
                 <span className="text-[11px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-300 px-3 py-1 rounded-full inline-flex items-center gap-1">
                   <Lock className="w-3 h-3" /> Bloqueado mientras haya un
-                  desafío activo
+                  desafío o el Ranking Anual activos
                 </span>
               )}
             </div>
@@ -1996,7 +2010,7 @@ export default function AdminView({
                 <input
                   type="number"
                   min="0"
-                  disabled={hayDesafioActivo}
+                  disabled={bloquearTablaPuntos}
                   value={pointsForm.onTimeRenewal}
                   onChange={(e) =>
                     setPointsForm({
@@ -2015,7 +2029,7 @@ export default function AdminView({
                 <input
                   type="number"
                   min="0"
-                  disabled={hayDesafioActivo}
+                  disabled={bloquearTablaPuntos}
                   value={pointsForm.googleReview}
                   onChange={(e) =>
                     setPointsForm({
@@ -2034,7 +2048,7 @@ export default function AdminView({
                 <input
                   type="number"
                   min="0"
-                  disabled={hayDesafioActivo}
+                  disabled={bloquearTablaPuntos}
                   value={pointsForm.igStory}
                   onChange={(e) =>
                     setPointsForm({ ...pointsForm, igStory: e.target.value })
@@ -2050,7 +2064,7 @@ export default function AdminView({
                 <input
                   type="number"
                   min="0"
-                  disabled={hayDesafioActivo}
+                  disabled={bloquearTablaPuntos}
                   value={pointsForm.classBooking}
                   onChange={(e) =>
                     setPointsForm({
@@ -2069,7 +2083,7 @@ export default function AdminView({
                 <input
                   type="number"
                   min="0"
-                  disabled={hayDesafioActivo}
+                  disabled={bloquearTablaPuntos}
                   value={pointsForm.communityPost}
                   onChange={(e) =>
                     setPointsForm({
@@ -2081,7 +2095,7 @@ export default function AdminView({
                 />
               </div>
             </div>
-            {!hayDesafioActivo && (
+            {!bloquearTablaPuntos && (
               <button
                 type="submit"
                 className="bg-lime-400 hover:bg-lime-300 text-zinc-950 font-bold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
@@ -2383,11 +2397,11 @@ export default function AdminView({
                               <div>
                                 <label className="block text-[10px] text-zinc-400 mb-0.5">
                                   Puntos que suma{" "}
-                                  {hayDesafioActivo ? "(Bloqueado)" : ""}
+                                  {bloquearTablaPuntos ? "(Bloqueado)" : ""}
                                 </label>
                                 <input
                                   type="number"
-                                  disabled={hayDesafioActivo}
+                                  disabled={bloquearTablaPuntos}
                                   value={editProdForm.pointsAwarded}
                                   onChange={(e) =>
                                     setEditProdForm({
@@ -2401,11 +2415,11 @@ export default function AdminView({
                               <div>
                                 <label className="block text-[10px] text-zinc-400 mb-0.5">
                                   Puntos para canje{" "}
-                                  {hayDesafioActivo ? "(Bloqueado)" : ""}
+                                  {bloquearTablaPuntos ? "(Bloqueado)" : ""}
                                 </label>
                                 <input
                                   type="number"
-                                  disabled={hayDesafioActivo}
+                                  disabled={bloquearTablaPuntos}
                                   value={editProdForm.redeemCostPoints}
                                   onChange={(e) =>
                                     setEditProdForm({
@@ -3344,7 +3358,7 @@ export default function AdminView({
           posts={posts}
           communityAds={siteConfig?.communityAds || []}
           pointsForPost={siteConfig?.pointsConfig?.communityPost ?? 20}
-          annualRankingStarted={rankingAnualIniciado}
+          annualRankingStarted={bloquearTablaPuntos}
           onRefresh={onRefresh}
           onPreviewImage={onPreviewImage}
           notificar={notificar}

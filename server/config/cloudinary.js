@@ -8,22 +8,25 @@ cloudinary.config({
 
 const subirImagenCloudinary = (fileBuffer, tipo = "avatares") => {
   return new Promise((resolve, reject) => {
-    const carpetaDestino =
-      tipo === "maquinas" || tipo === "machines"
-        ? "cg-center-gym/maquinas"
-        : tipo === "publicidad"
-          ? "cg-center-gym/publicidad"
-          : "cg-center-gym/avatares";
+    let carpetaDestino = "cg-center-gym/avatares";
+    let transformacion = [
+      { width: 400, height: 400, crop: "fill", gravity: "auto" },
+      { quality: "auto" },
+    ];
 
-    const transformacion =
-      tipo === "maquinas" || tipo === "machines"
-        ? [{ width: 1200, crop: "limit" }, { quality: "auto" }]
-        : tipo === "publicidad"
-          ? [{ width: 1000, crop: "limit" }, { quality: "auto" }]
-          : [
-              { width: 400, height: 400, crop: "fill", gravity: "auto" },
-              { quality: "auto" },
-            ];
+    if (tipo === "maquinas" || tipo === "machines") {
+      carpetaDestino = "cg-center-gym/maquinas";
+      transformacion = [{ width: 1200, crop: "limit" }, { quality: "auto" }];
+    } else if (tipo === "publicidad") {
+      carpetaDestino = "cg-center-gym/publicidad";
+      transformacion = [{ width: 1000, crop: "limit" }, { quality: "auto" }];
+    } else if (tipo === "branding") {
+      carpetaDestino = "cg-center-gym/branding";
+      transformacion = [{ width: 1600, crop: "limit" }, { quality: "auto" }];
+    } else if (tipo === "staff_chat") {
+      carpetaDestino = "cg-center-gym/staff-chat";
+      transformacion = [{ width: 1200, crop: "limit" }, { quality: "auto" }];
+    }
 
     const stream = cloudinary.uploader.upload_stream(
       {
