@@ -688,15 +688,15 @@ export default function CommunityFeedPanel({
                     onClick={() =>
                       onPreviewImage?.({
                         url: p.image.url,
-                        title: `Publicación de ${autorNombre}`,
+                        title: `Publicación de ${p.author?.name || "Comunidad"}`,
                       })
                     }
-                    className="block w-full text-left cursor-pointer"
+                    className="relative w-full rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 flex items-center justify-center cursor-pointer group"
                   >
                     <img
                       src={p.image.url}
-                      alt="Foto de entrenamiento"
-                      className="w-full max-h-80 object-cover rounded-xl border border-zinc-800 hover:border-lime-400/50 transition"
+                      alt="Publicación"
+                      className="max-h-96 w-auto max-w-full object-contain mx-auto"
                     />
                   </button>
                 )}

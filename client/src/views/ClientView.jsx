@@ -88,6 +88,11 @@ const parseFechaLocal = (ymd) => {
   return new Date(y, (m || 1) - 1, d || 1);
 };
 
+const nombreProfe = (name = "") =>
+  `Prof. ${String(name)
+    .replace(/^((prof\.?|profe)\s+)+/i, "")
+    .trim()}`;
+
 export default function ClientView({
   user,
   siteConfig,
@@ -196,6 +201,14 @@ export default function ClientView({
       activo = false;
     };
   }, [messages]);
+
+  useEffect(() => {
+    setProfileForm({
+      name: user.name || "",
+      phone: user.phone || "",
+      email: user.email || "",
+    });
+  }, [user._id, user.name, user.phone, user.email]);
 
   const rankingIniciado = Boolean(siteConfig?.annualRankingStarted);
   const hayDesafioActivo = Boolean(challengesData?.hasActiveChallenge);
@@ -708,7 +721,7 @@ export default function ClientView({
                 <option value="">Elegir profesor...</option>
                 {listaProfes.map((pr) => (
                   <option key={pr._id} value={pr._id}>
-                    Prof. {pr.name}
+                    {nombreProfe(pr.name)}
                   </option>
                 ))}
               </select>
@@ -861,7 +874,7 @@ export default function ClientView({
                           </h3>
                           <p className="text-xs text-lime-400 font-semibold">
                             {rutina.trainer?.name
-                              ? `Armada por: Prof. ${rutina.trainer.name}`
+                              ? `Armada por: ${nombreProfe(rutina.trainer.name)}`
                               : "Armada por vos"}
                           </p>
                         </div>
@@ -1514,7 +1527,6 @@ export default function ClientView({
           )}
         </div>
       )}
-
       {/* =========================================================
           PESTAÑA 6: CONSULTAS Y BUZÓN
          ========================================================= */}
@@ -1591,23 +1603,48 @@ export default function ClientView({
                     >
                       <div className="flex items-center justify-between text-[11px] text-zinc-400">
                         <span className="font-bold text-lime-400">
-                          {m.targetRole === "trainer"
-                            ? "Para Profesores"
-                            : "Para Recepción"}
+                          {String(m.sender?._id || m.sender) ===
+                          String(user._id)
+                            ? m.targetRole === "trainer"
+                              ? "Para Profesores"
+                              : "Para Recepción"
+                            : m.sender?.role === "admin" ||
+                                m.sender?.role === "superadmin"
+                              ? "Aviso de CG Center Gym"
+                              : `De ${m.sender?.name || "Staff CG"}`}
                         </span>
                         <span>
                           {new Date(m.createdAt).toLocaleDateString("es-AR")}
                         </span>
                       </div>
+                      {m.subject && (
+                        <div className="font-bold text-white">{m.subject}</div>
+                      )}
                       <p className="text-zinc-200">{m.body}</p>
 
                       {(m.replies || []).map((rep, idx) => (
                         <div
-                          key={idx}
+                          key={rep._id || idx}
                           className="bg-zinc-900 border-l-2 border-lime-400 p-2.5 rounded-r-lg text-zinc-300"
                         >
-                          <div className="text-[10px] font-bold text-lime-400">
-                            Respuesta de {rep.senderName || "CG Center Gym"}:
+                          <div className="text-[10px] font-bold text-lime-400 flex items-center justify-between gap-2">
+                            <span>
+                              Respuesta de{" "}
+                              {rep.sender?.role === "admin" ||
+                              rep.sender?.role === "superadmin"
+                                ? "CG Center Gym"
+                                : rep.sender?.name ||
+                                  rep.senderName ||
+                                  "CG Center Gym"}
+                              :
+                            </span>
+                            {rep.createdAt && (
+                              <span className="font-normal text-zinc-500">
+                                {new Date(rep.createdAt).toLocaleDateString(
+                                  "es-AR",
+                                )}
+                              </span>
+                            )}
                           </div>
                           <p>{rep.body}</p>
                         </div>
@@ -1663,7 +1700,6 @@ export default function ClientView({
           </form>
         </div>
       )}
-
       {/* =========================================================
           PESTAÑA 7: MI PERFIL
          ========================================================= */}

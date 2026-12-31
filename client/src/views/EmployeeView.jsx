@@ -37,6 +37,11 @@ const CATEGORIAS_PROD = [
   { id: "otro", label: "Otros / Accesorios" },
 ];
 
+const nombreProfe = (name = "") =>
+  `Prof. ${String(name)
+    .replace(/^((prof\.?|profe)\s+)+/i, "")
+    .trim()}`;
+
 export default function EmployeeView({
   user,
   siteConfig,

@@ -70,6 +70,11 @@ const claseAplicaEnFecha = (cls, dateStr) => {
   return true;
 };
 
+const nombreProfe = (name = "") =>
+  `Prof. ${String(name)
+    .replace(/^((prof\.?|profe)\s+)+/i, "")
+    .trim()}`;
+
 export default function TrainerView({
   user,
   siteConfig,

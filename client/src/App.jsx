@@ -209,6 +209,8 @@ export default function App() {
         "trainer",
         "employee",
         "maintenance",
+        "admin",
+        "superadmin",
       ].includes(role);
       const usaClases = role !== "superadmin";
       const usaRutinas = ["client", "trainer", "employee"].includes(role);
@@ -229,7 +231,13 @@ export default function App() {
         "trainer",
         "maintenance",
       ].includes(role);
-      const usaMensajes = role === "trainer";
+      const usaMensajes = [
+        "client",
+        "trainer",
+        "employee",
+        "admin",
+        "superadmin",
+      ].includes(role);
       const usaAdmin = role === "admin";
       const usaSuperAdmin = role === "superadmin";
 
@@ -917,6 +925,7 @@ export default function App() {
               ranking={ranking}
               posts={posts}
               products={products}
+              messages={messages}
               challengesData={challengesData}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}
@@ -955,6 +964,7 @@ export default function App() {
               staffUsers={staffUsers}
               products={products}
               posts={posts}
+              messages={messages}
               staffChatMessages={staffChatMessages}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}
@@ -986,6 +996,8 @@ export default function App() {
               products={products}
               transactions={transactions}
               posts={posts}
+              machines={machines}
+              messages={messages}
               staffChatMessages={staffChatMessages}
               challengesData={challengesData}
               feedbackList={feedbackList}
@@ -1000,6 +1012,7 @@ export default function App() {
               siteConfig={siteConfig}
               staffUsers={staffUsers}
               auditData={auditData}
+              machines={machines}
               onRefresh={refrescarTodoYUsuario}
               onPreviewImage={setPreviewImage}
               notificar={notificar}

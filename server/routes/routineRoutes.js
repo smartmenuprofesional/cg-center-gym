@@ -92,6 +92,11 @@ router.post("/", protect, async (req, res) => {
       await User.findByIdAndUpdate(destinoCliente, {
         $set: { assignedTrainer: req.user._id },
       });
+      await Message.deleteMany({
+        sender: destinoCliente,
+        subject: "Solicitud de Rutina",
+        recipients: req.user._id,
+      });
     }
 
     const poblada = await Routine.findById(rutina._id)

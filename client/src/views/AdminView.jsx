@@ -39,6 +39,7 @@ import {
 import StaffChatPanel from "../components/StaffChatPanel";
 import CommunityFeedPanel from "../components/CommunityFeedPanel";
 import ChangePasswordCard from "../components/ChangePasswordCard";
+import MachinesManagerPanel from "../components/MachinesManagerPanel";
 import ConfirmModal from "../components/ConfirmModal";
 import api from "../services/api";
 
@@ -80,9 +81,15 @@ const aMinutos = (hora = "00:00") => {
   return (h || 0) * 60 + (m || 0);
 };
 
+const nombreProfe = (name = "") =>
+  `Prof. ${String(name)
+    .replace(/^((prof\.?|profe)\s+)+/i, "")
+    .trim()}`;
+
 export default function AdminView({
   user,
   siteConfig,
+  machines = [],
   classes = [],
   staffUsers = [],
   products = [],
@@ -1266,6 +1273,7 @@ export default function AdminView({
     { id: "socios", label: "Socios", icon: Users },
     { id: "puntos", label: "Puntos & Stock", icon: Package },
     { id: "personal", label: "Personal", icon: ShieldCheck },
+    { id: "maquinas", label: "Máquinas", icon: Dumbbell },
     { id: "clave", label: "Mi Clave", icon: KeyRound },
     { id: "chat", label: "Chat Interno", icon: MessageCircle },
     { id: "clases", label: "Clases", icon: Calendar },
@@ -1432,7 +1440,7 @@ export default function AdminView({
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-10 gap-1.5 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -2778,7 +2786,15 @@ export default function AdminView({
           PESTAÑA 5: CLASES GRUPALES (ORDENADAS LUNES A SÁBADO)
          ========================================================= */}
       {tab === "clases" && renderFormularioYGrillaClases()}
-
+      {tab === "maquinas" && (
+        <MachinesManagerPanel
+          machines={machines}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+          accent="lime"
+        />
+      )}
       {/* =========================================================
           PESTAÑA 6: EDITAR INICIO (PLANES, CARRUSEL, CLASES Y CARTELES)
          ========================================================= */}

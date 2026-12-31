@@ -241,35 +241,47 @@ router.delete("/posts/:id", protect, async (req, res) => {
 router.get("/messages", protect, async (req, res) => {
   try {
     const ahora = new Date();
-    const filtro =
-      req.user.role === "client"
-        ? {
-            targetRole: { $ne: "direct" },
-            $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
-            $and: [
-              { $or: [{ sender: req.user._id }, { recipients: req.user._id }] },
-            ],
-          }
-        : req.user.role === "trainer"
-          ? {
-              targetRole: { $ne: "direct" },
-              $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
-              $and: [
-                {
-                  $or: [
-                    { recipients: req.user._id },
-                    { targetRole: "trainer" },
-                    { targetRole: "all" },
-                  ],
-                },
-              ],
-            }
-          : {
-              targetRole: { $ne: "direct" },
-              $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
-            };
+    const vigencia = {
+      $or: [{ expiresAt: { $gt: ahora } }, { expiresAt: null }],
+    };
 
-    const messages = await Message.find(filtro)
+    const condiciones = [vigencia];
+
+    if (req.user.role === "client") {
+      condiciones.push({
+        $or: [{ sender: req.user._id }, { recipients: req.user._id }],
+      });
+    } else if (req.user.role === "trainer") {
+      condiciones.push({
+        $or: [
+          { recipients: req.user._id },
+          { targetRole: "trainer" },
+          { targetRole: "all" },
+        ],
+      });
+    } else if (req.user.role === "employee") {
+      condiciones.push({
+        $or: [
+          { recipients: req.user._id },
+          { targetRole: "employee" },
+          { targetRole: "all" },
+        ],
+      });
+    } else if (req.user.role === "maintenance") {
+      condiciones.push({
+        $or: [
+          { recipients: req.user._id },
+          { targetRole: "maintenance" },
+          { targetRole: "all" },
+        ],
+      });
+    }
+    // admin y superadmin ven todas las consultas no directas
+
+    const messages = await Message.find({
+      targetRole: { $ne: "direct" },
+      $and: condiciones,
+    })
       .populate("sender", "name role dni")
       .populate("recipients", "name role")
       .populate("replies.sender", "name role")
@@ -289,15 +301,29 @@ router.post("/messages", protect, async (req, res) => {
       return res.status(400).json({ error: "Escribí tu consulta." });
     }
 
+    const rolesPermitidos =
+      req.user.role === "client"
+        ? ["employee", "trainer"]
+        : ["employee", "trainer", "maintenance", "client", "all"];
+
+    const destinoFinal = rolesPermitidos.includes(targetRole)
+      ? targetRole
+      : "employee";
+
     const msg = await Message.create({
       sender: req.user._id,
-      targetRole: targetRole || "employee",
+      targetRole: destinoFinal,
       recipients: recipientId ? [recipientId] : [],
       body: body.trim(),
       expiresAt: new Date(Date.now() + HORAS_24_MS),
     });
 
-    res.status(201).json({ ok: true, message: msg });
+    const poblado = await Message.findById(msg._id)
+      .populate("sender", "name role dni")
+      .populate("recipients", "name role")
+      .populate("replies.sender", "name role");
+
+    res.status(201).json({ ok: true, message: poblado });
   } catch (error) {
     res.status(500).json({ error: "No se pudo enviar la consulta." });
   }
@@ -317,15 +343,25 @@ router.post("/messages/:id/reply", protect, async (req, res) => {
       return res.status(404).json({ error: "Consulta no encontrada." });
     }
 
+    if (original.targetRole === "direct") {
+      return res
+        .status(400)
+        .json({ error: "Usá el chat interno para mensajes directos." });
+    }
+
     const userIdStr = String(req.user._id);
-    const esStaff = ["admin", "superadmin", "employee", "trainer"].includes(
-      req.user.role,
-    );
+    const esAdmin = ["admin", "superadmin"].includes(req.user.role);
+    const esRecepcion =
+      req.user.role === "employee" &&
+      ["employee", "all"].includes(original.targetRole);
+    const esProfe =
+      req.user.role === "trainer" &&
+      ["trainer", "all"].includes(original.targetRole);
     const esParticipante =
       String(original.sender) === userIdStr ||
       (original.recipients || []).some((r) => String(r) === userIdStr);
 
-    if (!esStaff && !esParticipante) {
+    if (!esAdmin && !esRecepcion && !esProfe && !esParticipante) {
       return res
         .status(403)
         .json({ error: "Sin permiso para responder esta consulta." });
@@ -343,7 +379,10 @@ router.post("/messages/:id/reply", protect, async (req, res) => {
         },
       },
       { new: true },
-    );
+    )
+      .populate("sender", "name role dni")
+      .populate("recipients", "name role")
+      .populate("replies.sender", "name role");
 
     res.json({ ok: true, message: msg });
   } catch (error) {

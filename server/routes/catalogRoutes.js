@@ -213,7 +213,7 @@ router.post(
       if (eventDate) {
         const horaStr =
           eventTime && eventTime.trim() ? eventTime.trim() : "23:59";
-        expiresAt = new Date(`${eventDate}T${horaStr}:00`);
+        expiresAt = new Date(`${eventDate}T${horaStr}:00-03:00`);
       }
 
       config.publicNotices.unshift({

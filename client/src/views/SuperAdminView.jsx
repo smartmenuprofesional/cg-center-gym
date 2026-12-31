@@ -14,12 +14,15 @@ import {
   History,
   ChevronDown,
   ChevronUp,
+  Dumbbell,
 } from "lucide-react";
 import ConfirmModal from "../components/ConfirmModal";
+import MachinesManagerPanel from "../components/MachinesManagerPanel";
 import api from "../services/api";
 
 export default function SuperAdminView({
   siteConfig,
+  machines = [],
   staffUsers = [],
   auditData = { allChats: [], allPosts: [], rankingBackups: [] },
   onRefresh,
@@ -202,13 +205,18 @@ export default function SuperAdminView({
         </h2>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-zinc-900/75 p-1.5 rounded-2xl border border-zinc-800">
         {[
           { id: "auditoria", label: "Auditoría Chats & Muro", icon: Eye },
           {
             id: "respaldos",
             label: `Respaldos Ranking (${backupsOrdenados.length})`,
             icon: History,
+          },
+          {
+            id: "maquinas",
+            label: `Máquinas (${machines.length})`,
+            icon: Dumbbell,
           },
           { id: "branding", label: "Branding & Carrusel", icon: Palette },
           { id: "recuperacion", label: "Acceso Admin", icon: KeyRound },
@@ -231,6 +239,16 @@ export default function SuperAdminView({
           );
         })}
       </div>
+
+      {tab === "maquinas" && (
+        <MachinesManagerPanel
+          machines={machines}
+          onRefresh={onRefresh}
+          onPreviewImage={onPreviewImage}
+          notificar={notificar}
+          accent="sky"
+        />
+      )}
 
       {/* =========================================================
           PESTAÑA 1: AUDITORÍA COMPLETA (CHATS VACIADOS + MURO)
